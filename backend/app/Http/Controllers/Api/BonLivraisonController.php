@@ -17,6 +17,7 @@ class BonLivraisonController extends Controller
                 'devis:id,numero',
                 'facture:id,numero',
             ])
+            ->withSum('lignes as lignes_ttc_sum', 'montant_ttc')
             ->when($request->search, function($q, $v) {
                 $q->where(function($sq) use ($v) {
                     $sq->where('numero', 'like', "%{$v}%")

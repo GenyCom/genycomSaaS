@@ -19,7 +19,14 @@ class FactureController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        $query = Facture::with(['client:id,societe,code_client', 'etat'])
+        $query = Facture::with([
+                'client:id,societe,code_client',
+                'etat',
+                'bonLivraison' => fn($q) => $q->select('id', 'facture_id', 'numero', 'statut')
+                    ->where(function($sq) {
+                        $sq->whereNull('statut')->orWhere('statut', '!=', 'annule');
+                    }),
+            ])
             ->when($request->client_id, fn($q, $v) => $q->where('client_id', $v))
             ->when($request->etat_id, fn($q, $v) => $q->where('etat_id', $v))
             ->when($request->est_reglee !== null, fn($q) => $q->where('est_reglee', $request->boolean('est_reglee')))
@@ -27,7 +34,8 @@ class FactureController extends Controller
             ->when($request->date_fin, fn($q, $v) => $q->where('date_facture', '<=', $v))
             ->when($request->search, fn($q, $v) => $q->where(function($sq) use ($v) {
                 $sq->where('numero', 'like', "%{$v}%")
-                   ->orWhereHas('client', fn($cq) => $cq->where('societe', 'like', "%{$v}%"));
+                   ->orWhereHas('client', fn($cq) => $cq->where('societe', 'like', "%{$v}%"))
+                   ->orWhereHas('bonLivraison', fn($bq) => $bq->where('numero', 'like', "%{$v}%"));
             }))
             ->orderBy($request->sort_by ?? 'id', $request->sort_dir ?? 'desc');
 
@@ -94,7 +102,19 @@ class FactureController extends Controller
     public function show(Facture $facture): JsonResponse
     {
         return response()->json(
-            $facture->load(['lignes.produit:id,reference,designation', 'lignes.produitFini:id,reference,designation', 'client', 'etat', 'reglements.modeReglement', 'conditionReglement', 'createur:id,nom,prenom'])
+            $facture->load([
+                'lignes.produit:id,reference,designation',
+                'lignes.produitFini:id,reference,designation',
+                'client',
+                'etat',
+                'reglements.modeReglement',
+                'conditionReglement',
+                'createur:id,nom,prenom',
+                'bonLivraison' => fn($q) => $q->select('id', 'facture_id', 'numero', 'statut')
+                    ->where(function($sq) {
+                        $sq->whereNull('statut')->orWhere('statut', '!=', 'annule');
+                    }),
+            ])
         );
     }
 

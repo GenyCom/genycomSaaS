@@ -42,7 +42,7 @@
     <div class="filters-card">
       <div class="search-wrapper">
         <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        <input v-model="search" type="text" placeholder="Rechercher par N° facture ou client..." />
+        <input v-model="search" type="text" placeholder="Rechercher par N° facture, BL ou client..." />
       </div>
       <div class="filter-group">
         <select v-model="filterEtat" class="filter-select">
@@ -64,6 +64,7 @@
               <th>Référence</th>
               <th>Date</th>
               <th>Client</th>
+              <th>Source (BL)</th>
               <th class="text-center">État</th>
               <th class="text-right">Total TTC</th>
               <th class="text-right">Reste à payer</th>
@@ -79,6 +80,12 @@
               <td>{{ f.date_facture }}</td>
               <td>
                 <div class="client-name">{{ f.client }}</div>
+              </td>
+              <td>
+                <router-link v-if="f.bon_livraison" :to="`/bons-livraison/${f.bon_livraison.id}`" class="source-tag mono" title="Ouvrir le Bon de Livraison">
+                  {{ f.bon_livraison.numero }}
+                </router-link>
+                <span v-else class="text-muted">—</span>
               </td>
               <td class="text-center">
                 <span class="status-pill" :class="getEtatClass(f.etat)">
@@ -117,7 +124,7 @@
               </td>
             </tr>
             <tr v-if="filteredFactures.length === 0 && !loading">
-              <td colspan="8" class="empty-row">
+              <td colspan="9" class="empty-row">
                 <div class="empty-content">
                   <p>Aucune facture trouvée.</p>
                 </div>
@@ -159,7 +166,8 @@ const filteredFactures = computed(() => {
     const q = search.value.toLowerCase()
     const num = f.numero ? f.numero.toLowerCase() : ''
     const cli = f.client ? f.client.toLowerCase() : ''
-    const matchSearch = !q || num.includes(q) || cli.includes(q)
+    const blNum = f.bon_livraison?.numero ? f.bon_livraison.numero.toLowerCase() : ''
+    const matchSearch = !q || num.includes(q) || cli.includes(q) || blNum.includes(q)
     
     // 2. Recherche par état
     let matchEtat = true
@@ -312,6 +320,10 @@ onMounted(async () => {
 
 .code-badge { font-family: 'JetBrains Mono', monospace; font-size: .78rem; font-weight: 700; color: #4338CA; background: #EEF2FF; padding: 4px 8px; border-radius: 6px; }
 .client-name { font-size: .9rem; font-weight: 700; color: var(--c-text); }
+.source-tag { display: inline-block; font-size: .72rem; font-weight: 700; color: #059669; background: #ECFDF5; border: 1px solid #A7F3D0; padding: 3px 8px; border-radius: 6px; text-decoration: none; transition: all .15s; }
+.source-tag:hover { background: #D1FAE5; border-color: #10B981; }
+.mono { font-family: 'JetBrains Mono', monospace; }
+.text-muted { color: var(--c-muted); }
 .amount-cell { font-size: .95rem; font-weight: 800; color: var(--c-text); }
 .currency { font-size: .65rem; opacity: .7; margin-left: 2px; }
 

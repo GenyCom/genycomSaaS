@@ -37,6 +37,7 @@
       </div>
     </div>
 
+    <div class="filters-card">
       <div class="search-wrapper">
         <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         <input v-model="searchQuery" type="text" placeholder="Rechercher par N° BL, client ou origine (BC/Devis)..." />
@@ -47,6 +48,7 @@
           <option v-for="s in etats" :key="s.id" :value="s.id">{{ s.libelle }}</option>
         </select>
       </div>
+    </div>
 
     <div class="table-card">
       <div class="table-container-custom">
@@ -57,6 +59,7 @@
               <th>Date Livraison</th>
               <th>Client</th>
               <th>Origine</th>
+              <th class="text-right">Montant TTC</th>
               <th class="text-center">État Livraison</th>
               <th class="text-center">Facturation</th>
               <th class="text-right">Actions</th>
@@ -71,11 +74,18 @@
               <td class="client-cell">
                 <div class="client-name">{{ b.client?.societe || b.client?.display_name }}</div>
               </td>
-              <td class="origin-cell">
-                 <router-link v-if="b.facture" :to="`/factures/${b.facture.id}`" class="origin-tag facture">FAC: {{ b.facture.numero }}</router-link>
-                 <router-link v-if="b.bon_commande" :to="`/bons-commande-client/${b.bon_commande.id}`" class="origin-tag">BC: {{ b.bon_commande.numero }}</router-link>
-                 <router-link v-if="b.devis && !b.bon_commande" :to="`/devis/${b.devis.id}`" class="origin-tag secondary">DV: {{ b.devis.numero }}</router-link>
-                 <span v-if="!b.facture && !b.bon_commande && !b.devis" class="text-muted">Saisie directe</span>
+              <td>
+                <div class="origin-list">
+                  <router-link v-if="b.bon_commande" :to="`/bons-commande-client/${b.bon_commande.id}`" class="origin-tag">BC: {{ b.bon_commande.numero }}</router-link>
+                  <router-link v-if="b.devis && !b.bon_commande" :to="`/devis/${b.devis.id}`" class="origin-tag secondary">DV: {{ b.devis.numero }}</router-link>
+                  <span v-if="!b.bon_commande && !b.devis" class="text-muted">Saisie directe</span>
+                </div>
+              </td>
+              <td class="text-right">
+                <div class="amount-cell">
+                  {{ formatMoney(getMontantTTC(b)) }}
+                  <span class="currency">DH</span>
+                </div>
               </td>
                <td class="text-center">
                   <span class="status-pill saas-pill" :class="statutClass(b.statut)">
@@ -83,8 +93,17 @@
                   </span>
                </td>
                <td class="text-center">
-                  <span class="status-pill saas-pill" :class="b.facture_id ? 'status-success' : 'status-pending'">
-                    {{ b.facture_id ? 'FACTURÉ' : 'À FACTURER' }}
+                  <span v-if="b.statut === 'annule'" class="text-muted">—</span>
+                  <div v-else-if="b.facture_id" class="facturation-cell">
+                    <router-link :to="`/factures/${b.facture_id}`" class="status-pill saas-pill status-success billed-link" title="Ouvrir la facture">
+                      FACTURÉ
+                    </router-link>
+                    <router-link v-if="b.facture?.numero" :to="`/factures/${b.facture_id}`" class="fac-ref-link mono">
+                      {{ b.facture.numero }}
+                    </router-link>
+                  </div>
+                  <span v-else class="status-pill saas-pill status-pending">
+                    À FACTURER
                   </span>
                </td>
               <td class="text-right">
@@ -99,7 +118,7 @@
               </td>
             </tr>
             <tr v-if="filteredBls.length === 0 && !loading">
-              <td colspan="6" class="empty-row">
+              <td colspan="8" class="empty-row">
                 <div class="empty-content">
                   <p>Aucun bon de livraison trouvé.</p>
                 </div>
@@ -196,6 +215,18 @@ function formatDate(d) {
   return new Date(d).toLocaleDateString('fr-FR')
 }
 
+function getMontantTTC(b) {
+  const total = parseFloat(b.total_ttc || 0)
+  if (total > 0) return total
+  return parseFloat(b.lignes_ttc_sum || 0)
+}
+
+function formatMoney(v) {
+  return parseFloat(v || 0)
+    .toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    .replace(/\s/g, ' ')
+}
+
 async function handleDelete(id) {
   itemToDelete.value = id
   showConfirm.value = true
@@ -288,14 +319,23 @@ onMounted(async () => {
 .code-badge { font-family: 'JetBrains Mono', monospace; font-size: .78rem; font-weight: 700; color: #059669; background: #ECFDF5; padding: 4px 8px; border-radius: 6px; }
 .client-name { font-size: .9rem; font-weight: 700; color: var(--c-text); }
 
-.origin-cell { display: flex; flex-direction: column; gap: 4px; }
+.origin-list { display: flex; flex-direction: column; gap: 4px; }
+.amount-cell { font-family: 'JetBrains Mono', monospace; font-size: .9rem; font-weight: 800; color: var(--c-text); white-space: nowrap; }
+.amount-cell .currency { font-size: .7rem; font-weight: 600; color: var(--c-muted); margin-left: 3px; }
+.text-muted { color: var(--c-muted); font-size: .85rem; }
 .origin-tag { font-size: .65rem; font-weight: 800; color: #4F46E5; background: #EEF2FF; padding: 2px 6px; border-radius: 4px; width: fit-content; text-decoration: none; transition: all .2s; }
 .origin-tag:hover { filter: brightness(0.95); transform: translateY(-1px); }
 .origin-tag.secondary { color: #2563EB; background: #EEF4FF; }
 .origin-tag.facture { color: #7C3AED; background: #F5F3FF; }
 
-.status-pill { padding: 4px 12px; border-radius: 100px; font-size: .68rem; font-weight: 800; text-transform: uppercase; border: 1px solid transparent; }
+.status-pill { padding: 4px 12px; border-radius: 100px; font-size: .68rem; font-weight: 800; text-transform: uppercase; border: 1px solid transparent; display: inline-block; }
 .saas-pill { background: #fefce8; color: #854d0e; border-color: #fef08a; }
+.facturation-cell { display: inline-flex; flex-direction: column; align-items: center; gap: 3px; }
+.billed-link { text-decoration: none; transition: all .15s; }
+.billed-link:hover { filter: brightness(0.95); }
+.fac-ref-link { font-size: .7rem; font-weight: 700; color: #166534; text-decoration: none; }
+.fac-ref-link:hover { text-decoration: underline; }
+.mono { font-family: 'JetBrains Mono', monospace; }
 .status-success { background: #DCFCE7; color: #166534; border-color: #bbf7d0; }
 .status-pending { background: #fff7ed; color: #9a3412; border-color: #ffedd5; }
 .status-neutral { background: #F1F5F9; color: #475569; border-color: #E2E8F0; }
