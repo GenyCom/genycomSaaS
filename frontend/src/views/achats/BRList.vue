@@ -55,6 +55,7 @@
               <th>Date Réception</th>
               <th>Fournisseur</th>
               <th>Commande Liée</th>
+              <th class="text-right">Montant TTC</th>
               <th class="text-center">Statut</th>
               <th class="text-right">Actions</th>
             </tr>
@@ -74,6 +75,12 @@
                 </span>
                 <span v-else class="text-muted text-xs">—</span>
               </td>
+              <td class="text-right">
+                <div class="amount-cell">
+                  {{ formatMoney(br.montant_ttc) }}
+                  <span class="currency">DH</span>
+                </div>
+              </td>
               <td class="text-center">
                 <span class="status-pill" :class="br.statut === 'valide' ? 'status-success' : (br.statut === 'annule' ? 'status-cancelled' : 'status-warning')">
                   {{ br.statut?.toUpperCase() || 'BROUILLON' }}
@@ -91,7 +98,7 @@
               </td>
             </tr>
             <tr v-if="items.length === 0 && !loading">
-              <td colspan="6" class="empty-row">
+              <td colspan="7" class="empty-row">
                 <div class="empty-content">
                   <p>Aucun bon de réception trouvé.</p>
                 </div>
@@ -138,6 +145,12 @@ const itemToDelete = ref(null)
 
 function formatDate(d) { 
   return d ? new Date(d).toLocaleDateString('fr-FR') : '—' 
+}
+
+function formatMoney(v) {
+  return parseFloat(v || 0)
+    .toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    .replace(/\s/g, ' ')
 }
 
 async function fetchData() {
@@ -241,6 +254,10 @@ onMounted(fetchData)
 .code-badge { font-family: 'JetBrains Mono', monospace; font-size: .78rem; font-weight: 700; color: #D97706; background: #FFFBEB; padding: 4px 8px; border-radius: 6px; }
 .supplier-name { font-size: .9rem; font-weight: 700; color: var(--c-text); }
 .origin-tag { font-size: .65rem; font-weight: 800; color: #3B82F6; background: #EFF6FF; padding: 3px 8px; border-radius: 4px; }
+.amount-cell { font-family: 'JetBrains Mono', monospace; font-size: .9rem; font-weight: 800; color: var(--c-text); white-space: nowrap; }
+.amount-cell .currency { font-size: .7rem; font-weight: 600; color: var(--c-muted); margin-left: 3px; }
+.text-right { text-align: right; }
+.text-center { text-align: center; }
 
 .status-pill { padding: 4px 12px; border-radius: 100px; font-size: .68rem; font-weight: 800; }
 .status-success { background: #DCFCE7; color: #166534; }

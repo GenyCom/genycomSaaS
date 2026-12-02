@@ -7,6 +7,7 @@ use App\Models\FactureAchat;
 use App\Models\Devise;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
 
 class FactureAchatController extends Controller
 {
@@ -127,16 +128,69 @@ class FactureAchatController extends Controller
      */
     public function destroy($id): JsonResponse
     {
-        $facture = FactureAchat::findOrFail($id);
-        
-        if ($facture->montant_paye > 0) {
-             return response()->json([
-                'message' => 'Impossible de supprimer cette facture d\'achat car elle a déjà fait l\'objet d\'un paiement.'
-            ], 422);
+        return DB::connection('tenant')->transaction(function () use ($id) {
+            $facture = FactureAchat::lockForUpdate()->findOrFail($id);
+
+            if ($this->hasPayments($facture)) {
+                return response()->json([
+                    'message' => 'Impossible de supprimer cette facture d\'achat car elle a déjà fait l\'objet d\'un paiement ou règlement.'
+                ], 422);
+            }
+
+            // Nettoyer les dettes liées, le lien pivot br_facture et les lignes
+            DB::connection('tenant')->table('dettes_fournisseur')
+                ->where('facture_id', $facture->id)
+                ->delete();
+
+            $facture->receptionNotes()->detach();
+            $facture->lignes()->delete();
+            $facture->delete();
+
+            return response()->json(['message' => 'Facture d\'achat supprimée avec succès']);
+        });
+    }
+
+    /**
+     * Vérifie si la facture ou sa dette associée a déjà reçu un paiement / règlement.
+     */
+    private function hasPayments(FactureAchat $facture): bool
+    {
+        if ((float) $facture->montant_paye > 0) {
+            return true;
         }
 
-        $facture->delete();
-        return response()->json(['message' => 'Facture d\'achat supprimée avec succès']);
+        $hasPaiementDirect = DB::connection('tenant')->table('paiements_fournisseurs')
+            ->where('facture_achat_id', $facture->id)
+            ->exists();
+        if ($hasPaiementDirect) {
+            return true;
+        }
+
+        $hasDetteReglee = DB::connection('tenant')->table('dettes_fournisseur')
+            ->where('facture_id', $facture->id)
+            ->whereNull('deleted_at')
+            ->where('montant_regle', '>', 0)
+            ->exists();
+        if ($hasDetteReglee) {
+            return true;
+        }
+
+        $allDetteIds = DB::connection('tenant')->table('dettes_fournisseur')
+            ->where('facture_id', $facture->id)
+            ->pluck('id');
+
+        if ($allDetteIds->isNotEmpty()) {
+            $hasReglement = DB::connection('tenant')->table('reglements')
+                ->where('payable_type', 'App\\Models\\DetteFournisseur')
+                ->whereIn('payable_id', $allDetteIds)
+                ->whereNull('deleted_at')
+                ->exists();
+            if ($hasReglement) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -173,9 +227,21 @@ class FactureAchatController extends Controller
     {
         $tenantId = $request->get('current_tenant')->id;
 
-        return \DB::transaction(function () use ($id, $tenantId) {
-            $facture = FactureAchat::where('tenant_id', $tenantId)->findOrFail($id);
-            
+        return DB::connection('tenant')->transaction(function () use ($id, $tenantId) {
+            $facture = FactureAchat::where('tenant_id', $tenantId)->lockForUpdate()->findOrFail($id);
+
+            if ($facture->statut === 'annule') {
+                return response()->json([
+                    'message' => 'Cette facture d\'achat est déjà annulée.'
+                ], 422);
+            }
+
+            if ($this->hasPayments($facture)) {
+                return response()->json([
+                    'message' => 'Impossible d\'annuler cette facture d\'achat car elle a déjà fait l\'objet d\'un paiement ou règlement.'
+                ], 422);
+            }
+
             $etatAnnule = \App\Models\EtatDocument::firstOrCreate(
                 ['tenant_id' => $tenantId, 'type_document' => 'facture_achat', 'code' => 'ANN'],
                 ['libelle' => 'Annulée', 'couleur' => '#EF4444', 'is_system' => true]
@@ -187,6 +253,15 @@ class FactureAchatController extends Controller
                 'montant_paye' => 0,
                 'reste_a_payer' => $facture->montant_ttc
             ]);
+
+            // Soft-delete la dette associée pour qu'elle ne reste plus ouverte en Dettes Fournisseur
+            DB::connection('tenant')->table('dettes_fournisseur')
+                ->where('facture_id', $facture->id)
+                ->whereNull('deleted_at')
+                ->update([
+                    'deleted_at' => now(),
+                    'updated_at' => now(),
+                ]);
 
             return response()->json([
                 'message' => 'Facture d\'achat annulée avec succès.',

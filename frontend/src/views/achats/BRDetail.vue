@@ -10,7 +10,7 @@
     <ConfirmModal 
       :show="showConfirm"
       title="Générer la Facture d'Achat"
-      message="Voulez-vous transformer ce Bon de Réception en Facture d'Achat ? Cela créera une nouvelle facture brouillon."
+      message="Voulez-vous transformer ce Bon de Réception en Facture d'Achat ? Cela générera et validera la facture ainsi que la dette fournisseur associée."
       confirmText="Générer la Facture"
       @confirm="executeTransform"
       @cancel="showConfirm = false"
@@ -51,6 +51,11 @@
           <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
           <span>Facturer l'achat</span>
         </button>
+
+        <router-link v-if="!isNew && activeFacture" :to="`/factures-achats/${activeFacture.id}`" class="btn-secondary-custom accent-text" style="text-decoration: none;">
+          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><polyline points="9 15 11 17 15 13"/></svg>
+          <span>Facture : {{ activeFacture.numero }}</span>
+        </router-link>
         
         <button v-if="isNew" class="btn-save br-theme-btn" @click="save" :disabled="saving">
           <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
@@ -66,7 +71,7 @@
       <div class="hero-meta">
         <div class="hero-type-badge"><span class="dot"></span>Bon de Réception</div>
         <h1 class="hero-name">{{ isNew ? 'Établir une réception directe' : (brData.numero || 'Bon de Réception') }}</h1>
-        <p class="hero-sub" v-if="brData.fournisseur_societe || form.fournisseur_id">Expéditeur : <strong>{{ brData.fournisseur_societe || selectedSupplierName || '...' }}</strong></p>
+        <p class="hero-sub" v-if="brData.fournisseur_societe || brData.fournisseur?.societe || form.fournisseur_id">Expéditeur : <strong>{{ brData.fournisseur_societe || brData.fournisseur?.societe || selectedSupplierName || '...' }}</strong></p>
       </div>
       <div v-if="!isNew" class="hero-status-badge success" :class="{ 'status-cancelled-hero': brData.statut === 'annule' }">
         {{ brData.statut === 'annule' ? 'ANNULÉ' : 'REÇU' }}
@@ -95,8 +100,8 @@
       <div class="kpi-item br-accent">
         <div class="kpi-icon"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></div>
         <div class="kpi-body">
-          <p class="kpi-label">Valeur Totale HT</p>
-          <p class="kpi-value highlighted-kpi">{{ formatMoney(totalHT) }} <span>DH</span></p>
+          <p class="kpi-label">Montant TTC</p>
+          <p class="kpi-value highlighted-kpi">{{ formatMoney(totalTTC) }} <span>DH</span></p>
         </div>
       </div>
     </div>
@@ -179,13 +184,14 @@
             <table class="saas-table">
               <thead>
                 <tr>
-                  <th style="width: 38%">Désignation de l'article</th>
-                  <th v-if="!isNew" style="width: 13%" class="text-center">Qté Comm.</th>
-                  <th style="width: 14%; padding: 13px 4px;" class="text-center">Qté Reçue</th>
-                  <th style="width: 16%; padding: 13px 4px;" class="text-center">P.U HT (Achat)</th>
-                  <th style="width: 10%; padding: 13px 4px;" class="text-center">TVA</th>
-                  <th style="width: 14%; padding: 13px 10px;" class="text-center">Total HT</th>
-                  <th v-if="isNew" style="width: 5%"></th>
+                  <th :style="{ width: isNew ? '34%' : '30%' }">Désignation de l'article</th>
+                  <th v-if="!isNew" style="width: 10%" class="text-center">Qté Comm.</th>
+                  <th style="width: 12%; padding: 13px 4px;" class="text-center">Qté Reçue</th>
+                  <th style="width: 14%; padding: 13px 4px;" class="text-center">P.U HT (Achat)</th>
+                  <th :style="{ width: isNew ? '10%' : '8%', padding: '13px 4px' }" class="text-center">TVA</th>
+                  <th style="width: 13%; padding: 13px 10px;" class="text-center">Total HT</th>
+                  <th style="width: 13%; padding: 13px 10px;" class="text-center">Total TTC</th>
+                  <th v-if="isNew" style="width: 4%"></th>
                 </tr>
               </thead>
               <tbody>
@@ -201,7 +207,7 @@
                     </template>
                     <template v-else>
                       <div class="article-name">{{ l.designation }}</div>
-                      <div class="article-sub" v-if="l.produit_reference">Réf : {{ l.produit_reference }}</div>
+                      <div class="article-sub" v-if="l.produit_reference || l.produit?.reference">Réf : {{ l.produit_reference || l.produit?.reference }}</div>
                     </template>
                   </td>
                   <td v-if="!isNew" class="text-center text-muted font-medium">{{ l.quantite_commandee }}</td>
@@ -217,15 +223,16 @@
                     <select v-if="isNew" v-model="l.taux_tva" class="input-inline-table text-center">
                       <option v-for="t in tauxTvaList" :key="t.id" :value="parseFloat(t.taux)">{{ parseFloat(t.taux) }}%</option>
                     </select>
-                    <span v-else class="text-center" style="display:block;">{{ parseFloat(l.taux_tva) || 0 }}%</span>
+                    <span v-else class="text-center" style="display:block;">{{ getLigneTva(l) }}%</span>
                   </td>
-                  <td class="text-center mono font-bold">{{ formatMoney((l.quantite_recue || 0) * (l.prix_unitaire || 0)) }}</td>
+                  <td class="text-center mono font-bold">{{ formatMoney(getLigneHT(l)) }}</td>
+                  <td class="text-center mono font-bold accent">{{ formatMoney(getLigneTTC(l)) }}</td>
                   <td v-if="isNew" class="text-center">
                     <button @click="removeLine(idx)" class="btn-row-delete"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M3 6h18m-2 0v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6m3 0V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg></button>
                   </td>
                 </tr>
                 <tr v-if="isNew && form.lignes.length === 0">
-                    <td colspan="6" class="text-center" style="padding: 40px; color: var(--c-muted); font-style: italic; font-size: 0.85rem;">
+                    <td colspan="7" class="text-center" style="padding: 40px; color: var(--c-muted); font-style: italic; font-size: 0.85rem;">
                       Utilisez la barre de recherche ci-dessus pour scanner ou ajouter un article.
                     </td>
                 </tr>
@@ -262,9 +269,29 @@
                   <span class="info-label">Entrepôt de stockage</span>
                   <span class="info-value accent">{{ brData.entrepot.nom }}</span>
                 </div>
-                <div v-if="!isNew && brData.commande_numero" class="info-item">
+                <div v-if="!isNew && (brData.commande_numero || brData.commande?.numero)" class="info-item">
                   <span class="info-label">Commande N°</span>
-                  <span class="info-value mono accent">{{ brData.commande_numero }}</span>
+                  <span class="info-value mono accent">{{ brData.commande_numero || brData.commande?.numero }}</span>
+                </div>
+              </div>
+            </section>
+
+            <section class="info-card side-card totals-premium-card-br">
+              <div class="card-header-br">
+                <h3>Résumé financier</h3>
+              </div>
+              <div class="total-inner-br">
+                <div class="total-row-br">
+                  <span class="total-label-br">Total Net HT</span>
+                  <span class="total-value-br mono">{{ formatMoney(totalHT) }} DH</span>
+                </div>
+                <div class="total-row-br">
+                  <span class="total-label-br">TVA Totale</span>
+                  <span class="total-value-br mono">{{ formatMoney(totalTVA) }} DH</span>
+                </div>
+                <div class="total-row-br main-total-br">
+                  <span class="label-main-br">NET TTC</span>
+                  <span class="amount-br mono">{{ formatMoney(totalTTC) }} DH</span>
                 </div>
               </div>
             </section>
@@ -287,9 +314,11 @@ const isNew = computed(() => route.params.id === 'new')
 const saving = ref(false)
 const loading = ref(true)
 const showConfirm = ref(false)
-const hasFacture = computed(() => !!brData.value.facture_achat_id)
-
 const brData = ref({})
+const activeFacture = computed(() =>
+  (brData.value.factures || []).find(f => f.statut !== 'annule' && !f.deleted_at) || null
+)
+const hasFacture = computed(() => !!activeFacture.value)
 const showConfirmAnnuler = ref(false)
 const form = ref({
   fournisseur_id: '',
@@ -354,9 +383,34 @@ const totalArticlesRecus = computed(() => {
   return form.value.lignes.reduce((sum, l) => sum + (parseFloat(l.quantite_recue) || 0), 0)
 })
 
+function getLigneTva(ligne) {
+  if (ligne.taux_tva !== undefined && ligne.taux_tva !== null && ligne.taux_tva !== '') {
+    return parseFloat(ligne.taux_tva)
+  }
+  if (ligne.produit && ligne.produit.taux_tva !== undefined && ligne.produit.taux_tva !== null) {
+    return parseFloat(ligne.produit.taux_tva)
+  }
+  return 20
+}
+
+function getLigneHT(ligne) {
+  return (parseFloat(ligne.quantite_recue) || 0) * (parseFloat(ligne.prix_unitaire) || 0)
+}
+
+function getLigneTTC(ligne) {
+  const ht = getLigneHT(ligne)
+  return ht * (1 + getLigneTva(ligne) / 100)
+}
+
 const totalHT = computed(() => {
-  return form.value.lignes.reduce((sum, l) => sum + (parseFloat(l.quantite_recue) || 0) * (parseFloat(l.prix_unitaire) || 0), 0)
+  return form.value.lignes.reduce((sum, l) => sum + getLigneHT(l), 0)
 })
+
+const totalTVA = computed(() => {
+  return form.value.lignes.reduce((sum, l) => sum + getLigneHT(l) * (getLigneTva(l) / 100), 0)
+})
+
+const totalTTC = computed(() => totalHT.value + totalTVA.value)
 
 const selectedSupplierName = computed(() => {
   const f = fournisseurs.value.find(x => x.id === form.value.fournisseur_id)
@@ -441,18 +495,22 @@ async function save() {
 }
 
 async function transformToFactureAchat() {
+  if (hasFacture.value || saving.value) return
   showConfirm.value = true
 }
 
 async function executeTransform() {
+  if (hasFacture.value || saving.value) return
   showConfirm.value = false
   saving.value = true
   try {
     const { data } = await api.post(`/workflow/br-to-facture-achat/${route.params.id}`)
     toast.success('Facture d\'achat générée : ' + data.numero)
+    await loadBR()
     setTimeout(() => router.push(`/factures-achats/${data.id}`), 1000)
   } catch (e) {
     toast.error('Erreur: ' + (e.response?.data?.message || e.message))
+    await loadBR()
   } finally { saving.value = false }
 }
 
@@ -671,5 +729,17 @@ input, select, textarea { padding: 10px; border: 1.5px solid #D5D9E2; border-rad
     grid-template-columns: 1fr;
   }
 }
+
+/* ─── Financial Card for BR ─── */
+.totals-premium-card-br { background: #FFF; border: 1.5px solid #F59E0B; border-radius: 16px; margin-bottom: 12px; }
+.card-header-br { padding: 12px 18px; border-bottom: 1px solid #F1F5F9; }
+.card-header-br h3 { font-size: .7rem; font-weight: 800; text-transform: uppercase; color: #64748B; margin: 0; }
+.total-inner-br { padding: 18px; }
+.total-row-br { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.total-label-br { font-size: .75rem; color: #64748B; }
+.total-value-br { font-size: .85rem; font-weight: 700; color: #1A1D23; }
+.main-total-br { margin-top: 12px; padding-top: 12px; border-top: 2px solid #FFFBEB; }
+.label-main-br { font-size: .8rem; font-weight: 800; color: #D97706; }
+.amount-br { font-size: 1.25rem; font-weight: 900; color: #000; }
 </style>
 

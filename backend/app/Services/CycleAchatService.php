@@ -177,9 +177,8 @@ class CycleAchatService
             if (empty($br)) throw new \Exception("Bon de réception introuvable.");
             $br = $br[0];
 
-            // Vérifier si une facture est liée via la table pivot br_facture
-            $facture = $this->db()->select("SELECT facture_achat_id FROM br_facture WHERE br_id = ? LIMIT 1", [$idBr]);
-            if (!empty($facture)) {
+            // Vérifier si une facture active est liée via la table pivot br_facture
+            if ($this->hasActiveFacture($idBr)) {
                 throw new \Exception("Impossible d'annuler ce bon car il a déjà été facturé.");
             }
 
@@ -237,9 +236,8 @@ class CycleAchatService
             if (empty($br)) throw new \Exception("Bon de réception introuvable.");
             $br = $br[0];
 
-            // Vérifier si une facture est liée via la table pivot br_facture
-            $facture = $this->db()->select("SELECT facture_achat_id FROM br_facture WHERE br_id = ? LIMIT 1", [$idBr]);
-            if (!empty($facture)) {
+            // Vérifier si une facture active est liée via la table pivot br_facture
+            if ($this->hasActiveFacture($idBr)) {
                 throw new \Exception("Impossible de supprimer ce bon car il a déjà été facturé.");
             }
 
@@ -259,7 +257,8 @@ class CycleAchatService
                 }
             }
 
-            // Supprimer les lignes et le BR
+            // Nettoyer d'éventuels liens de factures annulées, les lignes et le BR
+            $this->db()->delete("DELETE FROM br_facture WHERE br_id = ?", [$idBr]);
             $this->db()->delete("DELETE FROM br_lignes WHERE br_id = ?", [$idBr]);
             $this->db()->delete("DELETE FROM br WHERE id = ?", [$idBr]);
 
@@ -279,6 +278,25 @@ class CycleAchatService
             $this->db()->rollBack();
             throw $e;
         }
+    }
+
+    /**
+     * Vérifie si un BR est lié à au moins une facture d'achat active (non annulée).
+     */
+    private function hasActiveFacture(int $idBr): bool
+    {
+        $facture = $this->db()->select(
+            "SELECT bf.facture_achat_id
+             FROM br_facture bf
+             INNER JOIN factures_achats fa ON fa.id = bf.facture_achat_id
+             WHERE bf.br_id = ?
+               AND fa.deleted_at IS NULL
+               AND (fa.statut IS NULL OR fa.statut != 'annule')
+             LIMIT 1",
+            [$idBr]
+        );
+
+        return !empty($facture);
     }
 
     public function incrementerStock(int $tenantId, int $produitId, float $quantite, array $options = []): void

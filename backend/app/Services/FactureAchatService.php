@@ -18,9 +18,35 @@ class FactureAchatService
      */
     public function genererFactureDepuisBR(array $idsBR, int $userId): FactureAchat
     {
-        return DB::transaction(function () use ($idsBR, $userId) {
-            $receptions = BR::whereIn('id', $idsBR)->with('lignes')->get();
-            if ($receptions->isEmpty()) throw new \Exception("Aucun bon de réception trouvé.");
+        $idsBR = array_values(array_unique(array_filter(array_map('intval', $idsBR))));
+        if (empty($idsBR)) {
+            throw new \Exception("Aucun bon de réception sélectionné.");
+        }
+
+        return DB::connection('tenant')->transaction(function () use ($idsBR, $userId) {
+            // Verrouillage pessimiste sur les BR pour empêcher les doubles facturations concurrentes
+            $receptions = BR::whereIn('id', $idsBR)
+                ->lockForUpdate()
+                ->with(['lignes.produit', 'factures'])
+                ->get();
+
+            if ($receptions->isEmpty() || $receptions->count() !== count($idsBR)) {
+                throw new \Exception("Bon de réception introuvable.");
+            }
+
+            foreach ($receptions as $br) {
+                if ($br->statut === 'annule') {
+                    throw new \Exception("Impossible de facturer le bon de réception annulé ({$br->numero}).");
+                }
+
+                $factureActive = $br->factures->first(function ($f) {
+                    return $f->statut !== 'annule' && empty($f->deleted_at);
+                });
+
+                if ($factureActive) {
+                    throw new \Exception("Le bon de réception {$br->numero} a déjà été facturé ({$factureActive->numero}).");
+                }
+            }
 
             $firstBR = $receptions->first();
             $tenantId = $firstBR->tenant_id;
@@ -96,7 +122,7 @@ class FactureAchatService
      */
     public function validerFacture(FactureAchat $facture): void
     {
-        DB::transaction(function () use ($facture) {
+        DB::connection('tenant')->transaction(function () use ($facture) {
             // 1. Marquer la facture comme validée
             $facture->update(['statut' => 'valide']);
 
@@ -107,6 +133,16 @@ class FactureAchatService
             // 3. Calculer la vraie date d'échéance et l'enregistrer sur la facture
             $dateEcheance = Carbon::parse($facture->date_facture)->addDays($joursDelai);
             $facture->update(['date_echeance' => $dateEcheance]);
+
+            // Idempotence : ne jamais créer une deuxième dette pour la même facture
+            $detteExistante = DB::connection('tenant')->table('dettes_fournisseur')
+                ->where('facture_id', $facture->id)
+                ->whereNull('deleted_at')
+                ->exists();
+
+            if ($detteExistante) {
+                return;
+            }
 
             // 4. Récupérer l'ID du premier BR lié pour assurer la traçabilité complète de l'origine
             $firstBrId = $facture->receptionNotes()->first()->id ?? null;

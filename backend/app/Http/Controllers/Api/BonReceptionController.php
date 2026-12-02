@@ -42,7 +42,20 @@ class BonReceptionController extends Controller
 
         $data = $this->db()->select(
             "SELECT br.*, f.societe AS fournisseur_societe, f.code_fournisseur,
-                    bcf.numero AS commande_numero
+                    bcf.numero AS commande_numero,
+                    (SELECT COALESCE(SUM(bl.quantite_recue * bl.prix_unitaire), 0)
+                     FROM br_lignes bl
+                     WHERE bl.br_id = br.id) AS montant_ht,
+                    (SELECT COALESCE(SUM(bl.quantite_recue * bl.prix_unitaire * (1 + COALESCE(p.taux_tva, 20.00) / 100)), 0)
+                     FROM br_lignes bl
+                     LEFT JOIN produits p ON p.id = bl.produit_id
+                     WHERE bl.br_id = br.id) AS montant_ttc,
+                    (SELECT fa.id FROM br_facture bf
+                     INNER JOIN factures_achats fa ON fa.id = bf.facture_achat_id
+                     WHERE bf.br_id = br.id
+                       AND fa.deleted_at IS NULL
+                       AND (fa.statut IS NULL OR fa.statut != 'annule')
+                     LIMIT 1) AS facture_achat_id
              FROM br br
              LEFT JOIN fournisseurs f ON f.id = br.fournisseur_id
              LEFT JOIN bcf bcf ON bcf.id = br.bcf_id
@@ -63,7 +76,7 @@ class BonReceptionController extends Controller
 
     public function show(int $id): JsonResponse
     {
-        $br = BR::with(['fournisseur', 'commande', 'lignes.produit'])->findOrFail($id);
+        $br = BR::with(['fournisseur', 'commande', 'lignes.produit', 'factures'])->findOrFail($id);
 
         return response()->json(['data' => $br]);
     }
