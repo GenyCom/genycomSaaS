@@ -55,7 +55,15 @@ class BonReceptionController extends Controller
                      WHERE bf.br_id = br.id
                        AND fa.deleted_at IS NULL
                        AND (fa.statut IS NULL OR fa.statut != 'annule')
-                     LIMIT 1) AS facture_achat_id
+                     ORDER BY fa.id DESC
+                     LIMIT 1) AS facture_achat_id,
+                    (SELECT fa.numero FROM br_facture bf
+                     INNER JOIN factures_achats fa ON fa.id = bf.facture_achat_id
+                     WHERE bf.br_id = br.id
+                       AND fa.deleted_at IS NULL
+                       AND (fa.statut IS NULL OR fa.statut != 'annule')
+                     ORDER BY fa.id DESC
+                     LIMIT 1) AS facture_numero
              FROM br br
              LEFT JOIN fournisseurs f ON f.id = br.fournisseur_id
              LEFT JOIN bcf bcf ON bcf.id = br.bcf_id

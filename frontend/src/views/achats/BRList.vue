@@ -57,6 +57,7 @@
               <th>Commande Liée</th>
               <th class="text-right">Montant TTC</th>
               <th class="text-center">Statut</th>
+              <th class="text-center">Facturation</th>
               <th class="text-right">Actions</th>
             </tr>
           </thead>
@@ -86,6 +87,20 @@
                   {{ br.statut?.toUpperCase() || 'BROUILLON' }}
                 </span>
               </td>
+              <td class="text-center">
+                <span v-if="br.statut === 'annule'" class="text-muted text-xs">—</span>
+                <div v-else-if="br.facture_achat_id" class="facturation-cell">
+                  <router-link :to="`/factures-achats/${br.facture_achat_id}`" class="status-pill status-billed" title="Ouvrir la facture d'achat">
+                    FACTURÉ
+                  </router-link>
+                  <router-link v-if="br.facture_numero" :to="`/factures-achats/${br.facture_achat_id}`" class="fa-ref-link mono">
+                    {{ br.facture_numero }}
+                  </router-link>
+                </div>
+                <span v-else class="status-pill status-unbilled">
+                  À FACTURER
+                </span>
+              </td>
               <td class="text-right">
                 <div class="actions-group">
                   <router-link :to="`/bons-reception/${br.id}`" class="action-btn view" title="Ouvrir">
@@ -98,7 +113,7 @@
               </td>
             </tr>
             <tr v-if="items.length === 0 && !loading">
-              <td colspan="7" class="empty-row">
+              <td colspan="8" class="empty-row">
                 <div class="empty-content">
                   <p>Aucun bon de réception trouvé.</p>
                 </div>
@@ -259,9 +274,16 @@ onMounted(fetchData)
 .text-right { text-align: right; }
 .text-center { text-align: center; }
 
-.status-pill { padding: 4px 12px; border-radius: 100px; font-size: .68rem; font-weight: 800; }
+.status-pill { padding: 4px 12px; border-radius: 100px; font-size: .68rem; font-weight: 800; display: inline-block; }
 .status-success { background: #DCFCE7; color: #166534; }
 .status-warning { background: #FEF3C7; color: #92400E; }
+.status-cancelled { background: #FEE2E2; color: #991B1B; }
+.facturation-cell { display: inline-flex; flex-direction: column; align-items: center; gap: 3px; }
+.status-billed { background: #ECFDF5; color: #059669; border: 1px solid #A7F3D0; text-decoration: none; transition: all .15s; }
+.status-billed:hover { background: #D1FAE5; }
+.fa-ref-link { font-size: .7rem; font-weight: 700; color: #059669; text-decoration: none; }
+.fa-ref-link:hover { text-decoration: underline; }
+.status-unbilled { background: #FFFBEB; color: #D97706; border: 1px solid #FDE68A; }
 
 .actions-group { display: flex; gap: 8px; justify-content: flex-end; }
 .action-btn { width: 32px; height: 32px; border-radius: 8px; border: 1.5px solid var(--c-border); background: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--c-muted); transition: all .2s; }

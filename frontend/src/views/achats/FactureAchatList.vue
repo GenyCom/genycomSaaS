@@ -37,7 +37,7 @@
     <div class="filters-card">
       <div class="search-wrapper">
         <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        <input v-model="search" type="text" placeholder="Rechercher par N° facture, fournisseur..." @input="fetchData" />
+        <input v-model="search" type="text" placeholder="Rechercher par N° facture, BR, fournisseur..." @input="fetchData" />
       </div>
       <div class="filter-group">
         <select v-model="filtre" class="filter-select" @change="fetchData">
@@ -59,6 +59,7 @@
               <th>Date</th>
               <th>Échéance</th>
               <th>Fournisseur</th>
+              <th>Source (BR)</th>
               <th class="text-right">Montant TTC</th>
               <th class="text-right">Reste à payer</th>
               <th class="text-center">Statut</th>
@@ -74,6 +75,14 @@
               <td>{{ formatDate(f.date_echeance) }}</td>
               <td class="supplier-cell">
                 <div class="supplier-name">{{ f.fournisseur?.societe || 'Fournisseur inconnu' }}</div>
+              </td>
+              <td>
+                <div v-if="f.reception_notes?.length" class="source-list">
+                  <router-link v-for="br in f.reception_notes" :key="br.id" :to="`/bons-reception/${br.id}`" class="source-tag mono">
+                    {{ br.numero }}
+                  </router-link>
+                </div>
+                <span v-else class="text-muted">—</span>
               </td>
               <td class="text-right mono font-medium">{{ formatMoney(f.montant_ttc) }}</td>
               <td class="text-right">
@@ -99,7 +108,7 @@
               </td>
             </tr>
             <tr v-if="items.length === 0 && !loading">
-              <td colspan="8" class="empty-row">
+              <td colspan="9" class="empty-row">
                 <div class="empty-content">
                   <p>Aucune facture d'achat répertoriée.</p>
                 </div>
@@ -247,6 +256,12 @@ onMounted(fetchData)
 
 .code-badge { font-family: 'JetBrains Mono', monospace; font-size: .78rem; font-weight: 700; color: var(--c-accent); background: var(--c-accent-bg); padding: 4px 8px; border-radius: 6px; }
 .supplier-name { font-size: .9rem; font-weight: 700; color: var(--c-text); }
+.source-list { display: flex; flex-wrap: wrap; gap: 4px; }
+.source-tag { font-size: .72rem; font-weight: 700; color: #D97706; background: #FFFBEB; border: 1px solid #FDE68A; padding: 3px 8px; border-radius: 6px; text-decoration: none; transition: all .15s; }
+.source-tag:hover { background: #FEF3C7; border-color: #F59E0B; }
+.text-muted { color: var(--c-muted); }
+.text-right { text-align: right; }
+.text-center { text-align: center; }
 .amount-cell { font-size: .95rem; font-weight: 800; color: var(--c-text); }
 .currency { font-size: .65rem; opacity: .7; margin-left: 2px; }
 

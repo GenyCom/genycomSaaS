@@ -17,12 +17,13 @@ class FactureAchatController extends Controller
     public function index(Request $request): JsonResponse
     {
         // On utilise bien le modèle FactureAchat (qui pointe vers factures_achats)
-        $query = FactureAchat::with(['fournisseur:id,societe'])
+        $query = FactureAchat::with(['fournisseur:id,societe', 'receptionNotes:br.id,br.numero'])
             ->when($request->fournisseur_id, fn($q, $v) => $q->where('fournisseur_id', $v))
             ->when($request->statut, fn($q, $v) => $q->where('statut', $v))
             ->when($request->search, fn($q, $v) => $q->where(function($sq) use ($v) {
                 $sq->where('numero', 'like', "%{$v}%")
-                   ->orWhereHas('fournisseur', fn($cq) => $cq->where('societe', 'like', "%{$v}%"));
+                   ->orWhereHas('fournisseur', fn($cq) => $cq->where('societe', 'like', "%{$v}%"))
+                   ->orWhereHas('receptionNotes', fn($rq) => $rq->where('numero', 'like', "%{$v}%"));
             }))
             ->orderBy($request->sort_by ?? 'date_facture', $request->sort_dir ?? 'desc');
 

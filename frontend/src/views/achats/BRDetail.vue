@@ -73,8 +73,16 @@
         <h1 class="hero-name">{{ isNew ? 'Établir une réception directe' : (brData.numero || 'Bon de Réception') }}</h1>
         <p class="hero-sub" v-if="brData.fournisseur_societe || brData.fournisseur?.societe || form.fournisseur_id">Expéditeur : <strong>{{ brData.fournisseur_societe || brData.fournisseur?.societe || selectedSupplierName || '...' }}</strong></p>
       </div>
-      <div v-if="!isNew" class="hero-status-badge success" :class="{ 'status-cancelled-hero': brData.statut === 'annule' }">
-        {{ brData.statut === 'annule' ? 'ANNULÉ' : 'REÇU' }}
+      <div v-if="!isNew" class="hero-badges">
+        <div class="hero-status-badge success" :class="{ 'status-cancelled-hero': brData.statut === 'annule' }">
+          {{ brData.statut === 'annule' ? 'ANNULÉ' : 'REÇU' }}
+        </div>
+        <router-link v-if="activeFacture" :to="`/factures-achats/${activeFacture.id}`" class="hero-status-badge billed-badge" title="Ouvrir la facture d'achat">
+          FACTURÉ · {{ activeFacture.numero }}
+        </router-link>
+        <span v-else-if="brData.statut !== 'annule'" class="hero-status-badge unbilled-badge">
+          NON FACTURÉ
+        </span>
       </div>
     </div>
 
@@ -272,6 +280,19 @@
                 <div v-if="!isNew && (brData.commande_numero || brData.commande?.numero)" class="info-item">
                   <span class="info-label">Commande N°</span>
                   <span class="info-value mono accent">{{ brData.commande_numero || brData.commande?.numero }}</span>
+                </div>
+                <div v-if="!isNew" class="info-item">
+                  <span class="info-label">Statut Facturation</span>
+                  <div v-if="activeFacture" class="info-billing-row">
+                    <span class="billing-pill billed">Facturée</span>
+                    <router-link :to="`/factures-achats/${activeFacture.id}`" class="billing-link mono">
+                      {{ activeFacture.numero }} →
+                    </router-link>
+                  </div>
+                  <span v-else-if="brData.statut === 'annule'" class="info-value text-muted">Annulé (non facturable)</span>
+                  <div v-else class="info-billing-row">
+                    <span class="billing-pill unbilled">Non facturée (À facturer)</span>
+                  </div>
                 </div>
               </div>
             </section>
@@ -604,8 +625,12 @@ onMounted(async () => {
 .hero-name { font-size: 1.4rem; font-weight: 800; margin: 0; color: var(--c-text); }
 .hero-type-badge { display: flex; align-items: center; gap: 5px; font-size: .65rem; font-weight: 700; text-transform: uppercase; color: #D97706; margin-bottom: 2px; }
 .hero-type-badge .dot { width: 6px; height: 6px; background: #D97706; border-radius: 50%; }
-.hero-status-badge { padding: 6px 14px; border-radius: 100px; font-size: .7rem; font-weight: 800; text-transform: uppercase; }
+.hero-status-badge { padding: 6px 14px; border-radius: 100px; font-size: .7rem; font-weight: 800; text-transform: uppercase; text-decoration: none; display: inline-flex; align-items: center; }
 .hero-status-badge.success { background: #FEF3C7; color: #92400E; }
+.hero-badges { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hero-status-badge.billed-badge { background: #ECFDF5; color: #059669; border: 1px solid #A7F3D0; transition: all .15s; }
+.hero-status-badge.billed-badge:hover { background: #D1FAE5; }
+.hero-status-badge.unbilled-badge { background: #F1F5F9; color: #64748B; border: 1px solid #E2E8F0; }
 
 /* ─── KPI Strip ─── */
 .kpi-strip { display: flex; background: #fff; border: 1px solid var(--c-border); border-radius: 16px; margin-bottom: 24px; overflow: hidden; }
@@ -741,5 +766,13 @@ input, select, textarea { padding: 10px; border: 1.5px solid #D5D9E2; border-rad
 .main-total-br { margin-top: 12px; padding-top: 12px; border-top: 2px solid #FFFBEB; }
 .label-main-br { font-size: .8rem; font-weight: 800; color: #D97706; }
 .amount-br { font-size: 1.25rem; font-weight: 900; color: #000; }
+
+.info-billing-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.billing-pill { padding: 4px 10px; border-radius: 100px; font-size: .74rem; font-weight: 800; }
+.billing-pill.billed { background: #ECFDF5; color: #059669; }
+.billing-pill.unbilled { background: #FFFBEB; color: #D97706; }
+.billing-link { font-size: .88rem; font-weight: 700; color: #059669; text-decoration: none; }
+.billing-link:hover { text-decoration: underline; }
+.text-muted { color: var(--c-muted); }
 </style>
 
