@@ -117,19 +117,19 @@
                         <input 
                           v-model.number="item.quantite" 
                           type="number" 
-                          step="1" 
+                          step="any" 
                           min="0" 
                           :disabled="!item.selected"
                           class="form-input-custom font-bold text-accent" 
                         />
-                        <span class="unit-tag">unités</span>
+                        <span class="unit-tag">{{ item.unite || 'unités' }}</span>
                       </div>
                     </td>
                     <td>
                       <input 
                         v-model.number="item.seuil_alerte" 
                         type="number" 
-                        step="1" 
+                        step="any" 
                         min="0" 
                         placeholder="Ex: 5" 
                         :disabled="!item.selected"
@@ -207,7 +207,8 @@ const fetchUninitializedProducts = async () => {
       produit_id: p.id,
       reference: p.reference,
       designation: p.designation,
-      quantite: 1,
+      unite: p.unite || '',
+      quantite: 0,
       seuil_alerte: p.seuil_alerte ?? 5,
       emplacement_stock: p.emplacement_stock ?? '',
       selected: true

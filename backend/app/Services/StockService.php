@@ -48,7 +48,7 @@ class StockService
     /**
      * Enregistrer un mouvement de stock
      */
-    public function enregistrerMouvement($produitId, $quantite, $typeMouvement, $documentType, $documentId, $userId, $tenantId, $entrepotId = null)
+    public function enregistrerMouvement($produitId, $quantite, $typeMouvement, $documentType, $documentId, $userId, $tenantId, $entrepotId = null, ?string $libelle = null)
     {
         // Debugging logs to identify who is calling this method
         $trace = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 3);
@@ -61,7 +61,7 @@ class StockService
             'doc'      => "$documentType #$documentId"
         ]);
 
-        return DB::connection('tenant')->transaction(function () use ($produitId, $quantite, $typeMouvement, $documentType, $documentId, $userId, $tenantId, $entrepotId, $caller) {
+        return DB::connection('tenant')->transaction(function () use ($produitId, $quantite, $typeMouvement, $documentType, $documentId, $userId, $tenantId, $entrepotId, $caller, $libelle) {
             
             // Si aucun entrepôt n'est spécifié, on lève une exception pour forcer la sélection
             if (!$entrepotId) {
@@ -82,6 +82,10 @@ class StockService
             $stock->quantite += $variation;
             $stock->save();
 
+            $finalLibelle = $libelle
+                ? trim($libelle)
+                : "Mouvement via $documentType #$documentId (" . ($isSortie ? 'Sortie' : 'Entrée') . ") - Caller: $caller";
+
             // 4. Traçabilité (Mouvement)
             // Note: On n'utilise pas entrepot_source_id/dest_id car les colonnes n'existent probablement pas encore en base
             return MouvementStock::create([
@@ -93,7 +97,7 @@ class StockService
                 'document_type'      => $documentType,
                 'document_id'        => $documentId,
                 'created_by'         => $userId,
-                'libelle'            => "Mouvement via $documentType #$documentId (" . ($isSortie ? 'Sortie' : 'Entrée') . ") - Caller: $caller"
+                'libelle'            => $finalLibelle
             ]);
         });
     }

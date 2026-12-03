@@ -52,7 +52,7 @@
         </div>
       </div>
       <div class="banner-actions">
-        <button class="btn-banner-primary" @click="isInitModalOpen = true">
+        <button v-if="auth.hasPermission('stock.mouvement')" class="btn-banner-primary" @click="isInitModalOpen = true">
           Initialiser Manuellement
         </button>
         <button class="btn-banner-secondary" @click="router.push('/bons-reception')">
@@ -71,19 +71,50 @@
           Inventaire Temps Réel
         </div>
         <h1 class="hero-name">État des Stocks</h1>
-        <p class="hero-sub">Vous suivez actuellement <strong>{{ stock.length }}</strong> références réparties sur vos entrepôts.</p>
+        <p class="hero-sub">Vous suivez actuellement <strong>{{ totalItems }}</strong> référence(s) répartie(s) sur vos entrepôts.</p>
+      </div>
+      <div class="hero-kpis">
+        <button class="hero-kpi-pill neutral" :class="{ active: selectedStatus === '' }" @click="setStatusFilter('')">
+          <span class="kpi-num">{{ formatStockNumber(summary.total_physique) }}</span>
+          <span class="kpi-lbl">Unités totales</span>
+        </button>
+        <button class="hero-kpi-pill warning" :class="{ active: selectedStatus === 'alerte' }" @click="setStatusFilter(selectedStatus === 'alerte' ? '' : 'alerte')">
+          <span class="kpi-num">{{ summary.alerte_count }}</span>
+          <span class="kpi-lbl">Sous seuil</span>
+        </button>
+        <button class="hero-kpi-pill danger" :class="{ active: selectedStatus === 'rupture' }" @click="setStatusFilter(selectedStatus === 'rupture' ? '' : 'rupture')">
+          <span class="kpi-num">{{ summary.rupture_count }}</span>
+          <span class="kpi-lbl">En rupture</span>
+        </button>
       </div>
     </div>
 
     <div class="filters-card">
       <div class="search-wrapper">
         <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        <input v-model="searchQuery" type="text" placeholder="Rechercher un produit par désignation ou référence..." />
+        <input v-model="searchQuery" type="text" placeholder="Rechercher un produit par désignation, référence ou code-barres..." @input="onSearchInput" />
+        <button v-if="searchQuery" class="clear-search-btn" @click="clearSearch" title="Effacer">×</button>
       </div>
-      <div class="warehouse-filter-wrapper">
-        <select v-model="selectedWarehouse" class="warehouse-select">
+      <div class="filter-controls">
+        <select v-model="selectedWarehouse" class="warehouse-select" @change="onFilterChange">
           <option value="">Tous les entrepôts</option>
           <option v-for="e in entrepots" :key="e.id" :value="e.id">{{ e.nom }}</option>
+        </select>
+        <select v-model="selectedStatus" class="warehouse-select" @change="onFilterChange">
+          <option value="">Tous les états</option>
+          <option value="disponible">Disponible</option>
+          <option value="alerte">Sous seuil</option>
+          <option value="rupture">Rupture</option>
+        </select>
+        <select v-model="sortOrder" class="warehouse-select" @change="onFilterChange">
+          <option value="id_desc">Plus récents</option>
+          <option value="quantite_desc">Stock décroissant</option>
+          <option value="quantite_asc">Stock croissant</option>
+        </select>
+        <select v-model.number="perPage" class="warehouse-select compact-select" @change="onFilterChange">
+          <option :value="25">25 / page</option>
+          <option :value="50">50 / page</option>
+          <option :value="100">100 / page</option>
         </select>
       </div>
     </div>
@@ -93,17 +124,17 @@
         <table class="saas-table">
           <thead>
             <tr>
-              <th style="width: 35%">Désignation Produit</th>
+              <th style="width: 34%">Désignation Produit</th>
               <th style="width: 15%">Entrepôt</th>
               <th style="width: 12%" class="text-right">Physique</th>
-              <th style="width: 12%" class="text-right">Réservé</th>
+              <th style="width: 11%" class="text-right">Réservé</th>
               <th style="width: 12%" class="text-right">Disponible</th>
-              <th style="width: 8%" class="text-center">État</th>
-              <th style="width: 6%" class="text-right">Actions</th>
+              <th style="width: 9%" class="text-center">État</th>
+              <th style="width: 7%" class="text-right">Actions</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="s in filteredStock" :key="s.id" class="table-row">
+            <tr v-for="s in stock" :key="s.id" class="table-row">
               <td>
                 <div class="product-info">
                   <span class="code-badge mono">{{ s.produit?.reference }}</span>
@@ -148,7 +179,7 @@
                 </div>
               </td>
             </tr>
-            <tr v-if="filteredStock.length === 0 && !loading">
+            <tr v-if="stock.length === 0 && !loading">
               <td colspan="7" class="empty-row">
                 <div class="empty-content">
                   <p>Aucun produit ne correspond à votre recherche ou l'inventaire est vide.</p>
@@ -156,16 +187,38 @@
               </td>
             </tr>
           </tbody>
-          <tfoot v-if="filteredStock.length > 0">
+          <tfoot v-if="stock.length > 0">
             <tr class="table-footer">
-              <td colspan="2" class="text-right font-bold">TOTAUX</td>
-              <td class="text-right font-bold">{{ totals.physique }}</td>
-              <td class="text-right font-bold text-muted">{{ totals.reservee }}</td>
-              <td class="text-right font-bold text-accent">{{ totals.disponible }}</td>
+              <td colspan="2" class="text-right font-bold">
+                {{ totalPages > 1 ? `TOTAUX (Page ${currentPage}/${totalPages})` : 'TOTAUX' }}
+              </td>
+              <td class="text-right font-bold">{{ formatStockNumber(totals.physique) }}</td>
+              <td class="text-right font-bold text-muted">{{ formatStockNumber(totals.reservee) }}</td>
+              <td class="text-right font-bold text-accent">{{ formatStockNumber(totals.disponible) }}</td>
               <td colspan="2"></td>
             </tr>
           </tfoot>
         </table>
+      </div>
+
+      <div v-if="totalPages > 1 || totalItems > 0" class="pagination-bar">
+        <span class="pagination-info">
+          Affichage de <strong>{{ stock.length }}</strong> sur <strong>{{ totalItems }}</strong> référence(s)
+        </span>
+        <div v-if="totalPages > 1" class="pagination-controls">
+          <button class="page-btn" :disabled="currentPage <= 1" @click="changePage(currentPage - 1)">Précédent</button>
+          <button
+            v-for="p in visiblePages"
+            :key="p"
+            class="page-link"
+            :class="{ active: p === currentPage, ellipsis: p === '...' }"
+            :disabled="p === '...'"
+            @click="p !== '...' && changePage(p)"
+          >
+            {{ p }}
+          </button>
+          <button class="page-btn" :disabled="currentPage >= totalPages" @click="changePage(currentPage + 1)">Suivant</button>
+        </div>
       </div>
     </div>
 
@@ -214,6 +267,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../../stores/auth'
 import api from '../../services/api'
+import { toast } from '../../services/toastService'
 import StockActionModal from './StockActionModal.vue'
 import StockHistoryModal from './StockHistoryModal.vue'
 import StockInitModal from './StockInitModal.vue'
@@ -229,6 +283,18 @@ const uninitializedCount = ref(0)
 const loading = ref(true)
 const searchQuery = ref('')
 const selectedWarehouse = ref('')
+const selectedStatus = ref('')
+const sortOrder = ref('id_desc')
+const currentPage = ref(1)
+const perPage = ref(25)
+const totalItems = ref(0)
+const totalPages = ref(1)
+const summary = ref({
+  total_physique: 0,
+  rupture_count: 0,
+  alerte_count: 0,
+})
+let searchTimer = null
 
 // Modal state
 const isModalOpen = ref(false)
@@ -241,26 +307,22 @@ const modalMode = ref('adjust')
 const selectedStock = ref(null)
 const selectedStockId = ref(null)
 
-const filteredStock = computed(() => {
-  let filtered = stock.value
-
-  if (selectedWarehouse.value) {
-    filtered = filtered.filter(s => s.entrepot_id === selectedWarehouse.value)
+const visiblePages = computed(() => {
+  const total = totalPages.value
+  const current = currentPage.value
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1)
+  const pages = [1]
+  if (current > 3) pages.push('...')
+  for (let p = Math.max(2, current - 1); p <= Math.min(total - 1, current + 1); p++) {
+    pages.push(p)
   }
-
-  if (searchQuery.value) {
-    const q = searchQuery.value.toLowerCase()
-    filtered = filtered.filter(s => 
-      s.produit?.designation?.toLowerCase().includes(q) || 
-      s.produit?.reference?.toLowerCase().includes(q)
-    )
-  }
-
-  return filtered
+  if (current < total - 2) pages.push('...')
+  pages.push(total)
+  return pages
 })
 
 const totals = computed(() => {
-  return filteredStock.value.reduce((acc, curr) => {
+  return stock.value.reduce((acc, curr) => {
     acc.physique += (parseFloat(curr.quantite_physique) || 0)
     acc.reservee += (parseFloat(curr.quantite_reservee) || 0)
     acc.disponible += (parseFloat(curr.quantite_disponible) || 0)
@@ -268,28 +330,90 @@ const totals = computed(() => {
   }, { physique: 0, reservee: 0, disponible: 0 })
 })
 
+const buildStockParams = (override = {}) => {
+  const [sortBy, sortDir] = sortOrder.value.split('_')
+  return {
+    page: currentPage.value,
+    per_page: perPage.value,
+    search: searchQuery.value.trim() || undefined,
+    entrepot_id: selectedWarehouse.value || undefined,
+    statut: selectedStatus.value || undefined,
+    sort_by: sortBy,
+    sort_dir: sortDir,
+    ...override
+  }
+}
+
 const fetchData = async () => {
   loading.value = true
   try {
     const [stockRes, entrepotsRes, uninitRes] = await Promise.all([
-      api.get('/stock'),
+      api.get('/stock', { params: buildStockParams() }),
       api.get('/parametrage/referentiels/entrepots'),
       api.get('/stock/uninitialized-products').catch(() => ({ data: { total: 0 } }))
     ])
     stock.value = stockRes.data.data || stockRes.data || []
-    entrepots.value = entrepotsRes.data || []
+    totalItems.value = stockRes.data.total ?? stock.value.length
+    totalPages.value = stockRes.data.last_page ?? 1
+    currentPage.value = stockRes.data.current_page ?? 1
+    if (stockRes.data.summary) {
+      summary.value = stockRes.data.summary
+    }
+    entrepots.value = entrepotsRes.data?.data || entrepotsRes.data || []
     uninitializedCount.value = uninitRes.data?.total || 0
   } catch (error) {
     console.error('Erreur inventaire:', error)
+    toast.error('Impossible de charger le stock.')
   } finally {
     loading.value = false
   }
 }
 
-const exportCSV = () => {
-  if (filteredStock.value.length === 0) {
+const onSearchInput = () => {
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    currentPage.value = 1
+    fetchData()
+  }, 300)
+}
+
+const clearSearch = () => {
+  searchQuery.value = ''
+  currentPage.value = 1
+  fetchData()
+}
+
+const onFilterChange = () => {
+  currentPage.value = 1
+  fetchData()
+}
+
+const setStatusFilter = (status) => {
+  selectedStatus.value = status
+  currentPage.value = 1
+  fetchData()
+}
+
+const changePage = (p) => {
+  if (p < 1 || p > totalPages.value || p === currentPage.value) return
+  currentPage.value = p
+  fetchData()
+}
+
+const exportCSV = async () => {
+  if (totalItems.value === 0) {
     toast.error('Aucune donnée à exporter.')
     return
+  }
+
+  let rowsToExport = stock.value
+  if (totalPages.value > 1) {
+    try {
+      const res = await api.get('/stock', { params: buildStockParams({ page: 1, per_page: 1000 }) })
+      rowsToExport = res.data.data || stock.value
+    } catch {
+      rowsToExport = stock.value
+    }
   }
 
   const headers = ['Référence', 'Désignation', 'Entrepôt', 'Physique', 'Réservé', 'Disponible', 'État']
@@ -303,7 +427,7 @@ const exportCSV = () => {
     return str;
   };
 
-  const rows = filteredStock.value.map(s => [
+  const rows = rowsToExport.map(s => [
     escapeCSV(s.produit?.reference),
     escapeCSV(s.produit?.designation),
     escapeCSV(s.entrepot?.nom),
@@ -406,8 +530,26 @@ onMounted(fetchData)
 .hero-header {
   display: flex; align-items: center; gap: 20px; background: #fff;
   padding: 16px 24px; border-radius: 16px; border: 1px solid var(--c-border);
-  margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.06);
+  margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.06); flex-wrap: wrap;
 }
+.hero-meta { flex: 1; min-width: 240px; }
+.hero-kpis { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.hero-kpi-pill {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  padding: 8px 14px; border-radius: 12px; border: 1.5px solid var(--c-border);
+  background: #F8FAFC; cursor: pointer; transition: all .15s; min-width: 108px;
+}
+.hero-kpi-pill:hover { transform: translateY(-1px); }
+.hero-kpi-pill .kpi-num { font-family: 'JetBrains Mono', monospace; font-size: 1.05rem; font-weight: 800; color: var(--c-text); }
+.hero-kpi-pill .kpi-lbl { font-size: .68rem; font-weight: 700; text-transform: uppercase; color: var(--c-muted); }
+.hero-kpi-pill.neutral.active { background: #F0FDFA; border-color: #0D9488; }
+.hero-kpi-pill.neutral.active .kpi-num { color: #0F766E; }
+.hero-kpi-pill.warning { background: #FFFBEB; border-color: #FDE68A; }
+.hero-kpi-pill.warning .kpi-num { color: #B45309; }
+.hero-kpi-pill.warning.active { border-color: #D97706; box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.15); }
+.hero-kpi-pill.danger { background: #FEF2F2; border-color: #FECACA; }
+.hero-kpi-pill.danger .kpi-num { color: #DC2626; }
+.hero-kpi-pill.danger.active { border-color: #DC2626; box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.15); }
 .stock-theme { background: linear-gradient(135deg, #0D9488, #0F766E); color: #fff; }
 .hero-avatar { width: 52px; height: 52px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-weight: 800; }
 .hero-name { font-size: 1.4rem; font-weight: 800; margin: 0; color: var(--c-text); }
@@ -417,22 +559,25 @@ onMounted(fetchData)
 
 /* ─── Filters ─── */
 .filters-card {
-  display: flex; align-items: center; gap: 16px; background: #fff;
+  display: flex; align-items: center; gap: 12px; background: #fff;
   padding: 12px 16px; border-radius: 12px; border: 1px solid var(--c-border);
-  margin-bottom: 20px; box-shadow: 0 1px 3px rgba(0,0,0,.06);
+  margin-bottom: 20px; box-shadow: 0 1px 3px rgba(0,0,0,.06); flex-wrap: wrap;
 }
 .search-wrapper {
-  flex: 1; display: flex; align-items: center; gap: 12px; background: var(--c-bg);
-  padding: 0 16px; border-radius: 8px; color: var(--c-muted);
+  flex: 1; min-width: 240px; display: flex; align-items: center; gap: 12px; background: var(--c-bg);
+  padding: 0 14px; border-radius: 8px; color: var(--c-muted);
 }
-.search-wrapper input { flex: 1; padding: 12px 0; border: none; background: transparent; outline: none; font-size: .9rem; color: var(--c-text); }
-.warehouse-filter-wrapper { width: 220px; }
+.search-wrapper input { flex: 1; padding: 11px 0; border: none; background: transparent; outline: none; font-size: .9rem; color: var(--c-text); }
+.clear-search-btn { background: none; border: none; color: #94A3B8; font-size: 1.2rem; line-height: 1; cursor: pointer; padding: 2px 4px; }
+.clear-search-btn:hover { color: var(--c-text); }
+.filter-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .warehouse-select {
-  width: 100%; padding: 11px 14px; border-radius: 8px;
+  padding: 10px 14px; border-radius: 8px;
   border: 1.5px solid var(--c-border); background: #fff;
-  font-size: .9rem; font-weight: 600; color: var(--c-text);
+  font-size: .85rem; font-weight: 600; color: var(--c-text);
   outline: none; transition: all 0.2s; cursor: pointer;
 }
+.compact-select { width: auto; }
 .warehouse-select:focus { border-color: var(--c-accent); box-shadow: 0 0 0 3px var(--c-accent-bg); }
 
 /* ─── Table ─── */
@@ -500,4 +645,26 @@ onMounted(fetchData)
   border-radius: 8px; font-size: 0.82rem; font-weight: 700; cursor: pointer; transition: background 0.2s;
 }
 .btn-banner-secondary:hover { background: #E6FFFA; }
+
+/* ─── Pagination ─── */
+.pagination-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 14px 20px; border-top: 1px solid var(--c-border); background: #FAFBFC; flex-wrap: wrap;
+}
+.pagination-info { font-size: .82rem; color: var(--c-muted); }
+.pagination-controls { display: flex; align-items: center; gap: 6px; }
+.page-btn {
+  padding: 6px 12px; border-radius: 8px; border: 1.5px solid var(--c-border);
+  background: #fff; font-size: .82rem; font-weight: 600; color: var(--c-text); cursor: pointer; transition: all .15s;
+}
+.page-btn:hover:not(:disabled) { border-color: var(--c-accent); color: var(--c-accent); }
+.page-btn:disabled { opacity: .45; cursor: not-allowed; }
+.page-link {
+  min-width: 34px; height: 34px; padding: 0 8px; display: flex; align-items: center; justify-content: center;
+  border-radius: 8px; border: 1.5px solid var(--c-border); background: #fff; font-size: .82rem; font-weight: 700;
+  color: var(--c-muted); cursor: pointer; transition: all .15s;
+}
+.page-link:hover:not(:disabled):not(.active) { border-color: var(--c-accent); color: var(--c-accent); }
+.page-link.active { background: var(--c-accent); color: #fff; border-color: var(--c-accent); }
+.page-link.ellipsis { border: none; background: transparent; cursor: default; }
 </style>

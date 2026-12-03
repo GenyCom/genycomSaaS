@@ -20,16 +20,61 @@ class StockController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        // 1. Suppression de withoutGlobalScopes() pour sécuriser l'isolation du Tenant
-        $query = Stock::with(['produit:id,reference,designation,is_service,seuil_alerte', 'entrepot']) // Ajout de seuil_alerte pour l'état IHM
-            ->when($request->entrepot_id, fn($q, $v) => $q->where('entrepot_id', $v))
-            ->when($request->search, fn($q, $v) => $q->whereHas('produit', function($sq) use ($v) {
-                $sq->where('designation', 'like', "%{$v}%")
-                   ->orWhere('reference', 'like', "%{$v}%");
-            }))
-            ->orderBy($request->sort_by ?? 'quantite', $request->sort_dir ?? 'desc');
+        $perPage = min(max((int) ($request->per_page ?? 25), 1), 1000);
+        $allowedSorts = ['quantite', 'updated_at', 'id'];
+        $sortBy = in_array($request->sort_by, $allowedSorts, true) ? $request->sort_by : 'id';
+        $sortDir = strtolower((string) $request->sort_dir) === 'asc' ? 'asc' : 'desc';
 
-        return response()->json($query->paginate($request->per_page ?? 50));
+        $baseQuery = Stock::with(['produit:id,reference,designation,unite,is_service,seuil_alerte', 'entrepot'])
+            ->whereHas('produit', function ($pq) use ($request) {
+                $pq->where('is_service', false);
+                if ($request->filled('search')) {
+                    $v = trim((string) $request->search);
+                    $pq->where(function ($sq) use ($v) {
+                        $sq->where('designation', 'like', "%{$v}%")
+                           ->orWhere('reference', 'like', "%{$v}%")
+                           ->orWhere('code_barre', 'like', "%{$v}%");
+                    });
+                }
+            })
+            ->when($request->entrepot_id, fn($q, $v) => $q->where('entrepot_id', $v));
+
+        // Statistiques globales sur le périmètre filtré (hors filtre statut pour garder les compteurs visibles)
+        $statsRow = (clone $baseQuery)
+            ->setEagerLoads([])
+            ->join('produits as p_stat', 'p_stat.id', '=', 'stocks.produit_id')
+            ->toBase()
+            ->selectRaw("
+                COALESCE(SUM(stocks.quantite), 0) as total_physique,
+                SUM(CASE WHEN stocks.quantite <= 0 THEN 1 ELSE 0 END) as rupture_count,
+                SUM(CASE WHEN stocks.quantite > 0 AND stocks.quantite <= COALESCE(p_stat.seuil_alerte, 0) THEN 1 ELSE 0 END) as alerte_count
+            ")
+            ->first();
+
+        $query = (clone $baseQuery)
+            ->when($request->statut, function ($q, $statut) {
+                if ($statut === 'rupture') {
+                    $q->where('quantite', '<=', 0);
+                } elseif ($statut === 'alerte') {
+                    $q->where('quantite', '>', 0)
+                      ->whereHas('produit', fn($pq) => $pq->whereColumn('stocks.quantite', '<=', 'produits.seuil_alerte'));
+                } elseif ($statut === 'disponible') {
+                    $q->where('quantite', '>', 0)
+                      ->whereHas('produit', fn($pq) => $pq->whereColumn('stocks.quantite', '>', 'produits.seuil_alerte'));
+                }
+            })
+            ->orderBy($sortBy, $sortDir)
+            ->orderBy('id', 'desc');
+
+        $paginated = $query->paginate($perPage);
+        $response = $paginated->toArray();
+        $response['summary'] = [
+            'total_physique' => (float) ($statsRow->total_physique ?? 0),
+            'rupture_count'  => (int) ($statsRow->rupture_count ?? 0),
+            'alerte_count'   => (int) ($statsRow->alerte_count ?? 0),
+        ];
+
+        return response()->json($response);
     }
 
     public function adjust(Request $request): JsonResponse
@@ -105,7 +150,7 @@ class StockController extends Controller
         $produits = Produit::where('is_service', false)
             ->whereDoesntHave('stocks')
             ->orderBy('designation', 'asc')
-            ->get(['id', 'reference', 'designation', 'seuil_alerte', 'emplacement_stock', 'stock_actuel', 'created_at']);
+            ->get(['id', 'reference', 'designation', 'unite', 'seuil_alerte', 'emplacement_stock', 'stock_actuel', 'created_at']);
 
         return response()->json([
             'total' => $produits->count(),
@@ -132,8 +177,9 @@ class StockController extends Controller
         $userId = auth()->id();
 
         $count = 0;
+        $motif = !empty($data['motif']) ? $data['motif'] : 'Initialisation manuelle du stock';
 
-        DB::transaction(function () use ($data, $tenantId, $entrepotId, $userId, &$count) {
+        DB::connection('tenant')->transaction(function () use ($data, $tenantId, $entrepotId, $userId, $motif, &$count) {
             foreach ($data['items'] as $item) {
                 $produit = Produit::where('id', $item['produit_id'])
                     ->where('tenant_id', $tenantId)
@@ -184,8 +230,16 @@ class StockController extends Controller
                         null,
                         $userId,
                         $tenantId,
-                        $entrepotId
+                        $entrepotId,
+                        $motif
                     );
+                } else {
+                    $totalStock = (float) Stock::where('tenant_id', $tenantId)
+                        ->where('produit_id', $produit->id)
+                        ->sum('quantite');
+                    if ((float) $produit->stock_actuel !== $totalStock) {
+                        $produit->update(['stock_actuel' => $totalStock]);
+                    }
                 }
 
                 $count++;
@@ -267,8 +321,9 @@ class StockController extends Controller
 
         $updatedLinesCount = 0;
         $productsSet = [];
+        $motif = !empty($data['motif']) ? $data['motif'] : 'Initialisation complète du stock';
 
-        DB::transaction(function () use ($data, $tenantId, $userId, &$updatedLinesCount, &$productsSet) {
+        DB::connection('tenant')->transaction(function () use ($data, $tenantId, $userId, $motif, &$updatedLinesCount, &$productsSet) {
             foreach ($data['items'] as $item) {
                 $entrepotId = $item['entrepot_id'];
                 $produit = Produit::where('id', $item['produit_id'])
@@ -313,7 +368,8 @@ class StockController extends Controller
                         null,
                         $userId,
                         $tenantId,
-                        $entrepotId
+                        $entrepotId,
+                        $motif
                     );
                 }
 
