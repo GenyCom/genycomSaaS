@@ -38,7 +38,7 @@ class ReferentielController extends Controller
         return match ($type) {
             'taux-tva' => [
                 'taux'    => "{$requiredOrSometimes}|numeric|min:0|max:100",
-                'libelle' => 'nullable|string|max:100',
+                'libelle' => $isUpdate ? 'sometimes|required|string|max:50' : 'required|string|max:50',
                 'detail'  => 'nullable|string|max:255',
                 'actif'   => 'boolean',
                 'is_default' => 'boolean',

@@ -23,12 +23,12 @@
             <h4>{{ tvaForm.isEdit ? 'Modifier le taux' : 'Nouveau taux' }}</h4>
             <div class="form-row-custom">
               <div class="form-group-custom">
-                <label>Libellé</label>
-                <input v-model="tvaForm.data.libelle" type="text" placeholder="Ex: TVA Normale" />
+                <label>Libellé <span class="text-danger">*</span></label>
+                <input v-model="tvaForm.data.libelle" type="text" maxlength="50" placeholder="Ex: TVA Normale" />
               </div>
               <div class="form-group-custom">
-                <label>Taux (%)</label>
-                <input type="number" step="0.01" v-model="tvaForm.data.taux" placeholder="Ex: 20" />
+                <label>Taux (%) <span class="text-danger">*</span></label>
+                <input type="number" step="any" min="0" max="100" v-model="tvaForm.data.taux" placeholder="Ex: 20" />
               </div>
             </div>
             <div class="form-group-custom checkbox-group">
@@ -199,23 +199,56 @@ const openTvaForm = () => {
   tvaForm.value = { show: true, isEdit: false, data: { taux: '', libelle: '', is_default: 0 } }
 }
 const editTva = (item) => {
-  tvaForm.value = { show: true, isEdit: true, data: { ...item, is_default: item.is_default ? 1 : 0 } }
+  const parsedTaux = item.taux !== null && item.taux !== undefined && item.taux !== ''
+    ? parseFloat(item.taux)
+    : ''
+  tvaForm.value = {
+    show: true,
+    isEdit: true,
+    data: {
+      id: item.id,
+      libelle: item.libelle ?? '',
+      taux: Number.isNaN(parsedTaux) ? '' : parsedTaux,
+      is_default: item.is_default ? 1 : 0,
+    },
+  }
 }
 const saveTva = async () => {
-  if(!tvaForm.value.data.taux || !tvaForm.value.data.libelle) return toast.error("Remplissez tous les champs obligatoires.")
+  const rawTaux = tvaForm.value.data.taux
+  const libelle = String(tvaForm.value.data.libelle ?? '').trim()
+  const normalizedTauxStr = typeof rawTaux === 'string' ? rawTaux.replace(',', '.').trim() : rawTaux
+  const tauxNum = normalizedTauxStr === '' || normalizedTauxStr === null || normalizedTauxStr === undefined
+    ? NaN
+    : Number(normalizedTauxStr)
+
+  if (!libelle || Number.isNaN(tauxNum)) {
+    return toast.error("Remplissez tous les champs obligatoires.")
+  }
+  if (tauxNum < 0 || tauxNum > 100) {
+    return toast.error("Le taux de TVA doit être compris entre 0 et 100 %.")
+  }
+
+  const payload = {
+    libelle,
+    taux: tauxNum,
+    is_default: Boolean(tvaForm.value.data.is_default),
+  }
+
   loading.value = true
   try {
     if (tvaForm.value.isEdit) {
-      await api.put(`/parametrage/referentiels/taux-tva/${tvaForm.value.data.id}`, tvaForm.value.data)
+      await api.put(`/parametrage/referentiels/taux-tva/${tvaForm.value.data.id}`, payload)
       toast.success('Taux de TVA mis à jour avec succès.')
     } else {
-      await api.post('/parametrage/referentiels/taux-tva', tvaForm.value.data)
+      await api.post('/parametrage/referentiels/taux-tva', payload)
       toast.success('Nouveau taux de TVA ajouté.')
     }
     tvaForm.value.show = false
     loadData()
   } catch (e) {
-    toast.error("Erreur lors de l'enregistrement de la TVA.")
+    if (!e?.response) {
+      toast.error("Erreur lors de l'enregistrement de la TVA.")
+    }
   } finally {
     loading.value = false
   }
