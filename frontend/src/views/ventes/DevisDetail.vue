@@ -225,8 +225,8 @@
                    </td>
                    <td class="td-center">
                      <select v-model="ligne.taux_tva" @change="recalculate" class="input-inline-table text-center tva-select">
-                      <option v-for="t in tauxTvaList" :key="t.id" :value="parseFloat(t.taux)">
-                        {{ parseFloat(t.taux) }}%
+                      <option v-for="opt in getSelectableTvaOptions(tauxTvaList, ligne.taux_tva)" :key="opt.key" :value="opt.value">
+                        {{ opt.label }}
                       </option>
                     </select>
                   </td>
@@ -269,6 +269,7 @@
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import api from '../../services/api'
+import { getDefaultTvaRate, resolveProductTvaRate, getSelectableTvaOptions } from '../../utils/tva'
 import { toast } from '../../services/toastService'
 import ConfirmModal from '../../components/shared/ConfirmModal.vue'
 
@@ -358,7 +359,7 @@ function ajouterProduitAuDocument(produit) {
     prix_unitaire: pu,
     prix_unitaire_display: formatNumberInput(pu),
     prix_achat: produit.prix_ht_achat || produit.prix_revient || 0,
-    taux_tva: (produit.taux_tva !== null && produit.taux_tva !== undefined) ? parseFloat(produit.taux_tva) : (tauxTvaList.value.find(t => t.is_default) ? parseFloat(tauxTvaList.value.find(t => t.is_default).taux) : 20),
+    taux_tva: resolveProductTvaRate(produit, tauxTvaList.value),
     remise_pourcent: clientObj ? parseFloat(clientObj.taux_remise) || 0 : 0,
     montant_ht: 0,
     montant_tva: 0,
@@ -399,8 +400,7 @@ function formatMoney(val) {
 }
 
 function addLine() {
-  const defTva = tauxTvaList.value.find(t => t.is_default)
-  const tvaRate = defTva ? parseFloat(defTva.taux) : 20
+  const tvaRate = getDefaultTvaRate(tauxTvaList.value)
   const clientObj = clients.value.find(c => c.id === form.value.client_id)
   const defaultRemise = clientObj ? parseFloat(clientObj.taux_remise) || 0 : 0
   
@@ -419,8 +419,6 @@ function removeLine(idx) {
 function onProduitSelect(ligne) {
   const p = products.value.find(prod => prod.id === ligne.produit_id)
   if (p) {
-    const defTva = tauxTvaList.value.find(t => t.is_default)
-    const defaultRate = defTva ? parseFloat(defTva.taux) : 20
     const clientObj = clients.value.find(c => c.id === form.value.client_id)
     const defaultRemise = clientObj ? parseFloat(clientObj.taux_remise) || 0 : 0
     
@@ -428,7 +426,7 @@ function onProduitSelect(ligne) {
     ligne.prix_unitaire = parseFloat(p.prix_ht_vente || p.prix_vente_ht) || 0
     ligne.prix_unitaire_display = formatNumberInput(ligne.prix_unitaire)
     ligne.remise_pourcent = defaultRemise
-    ligne.taux_tva = (p.taux_tva !== null && p.taux_tva !== undefined) ? parseFloat(p.taux_tva) : defaultRate
+    ligne.taux_tva = resolveProductTvaRate(p, tauxTvaList.value)
     ligne.unite = p.unite || 'Unité'
   }
   recalculate()
@@ -589,6 +587,8 @@ onMounted(async () => {
     const { data: etatsData } = await api.get('/parametrage/referentiels/etats?type_document=devis')
     etats.value = etatsData.data || etatsData || []
     
+    tauxTvaList.value = tvaRes.data.data || tvaRes.data || []
+
     const activeProducts = (pRes.data.data || pRes.data || []).filter(p => p.is_actif !== false)
     const rawPFs = pfRes.data.data || pfRes.data || []
     const mappedPFs = rawPFs.map(pf => ({
@@ -598,14 +598,13 @@ onMounted(async () => {
       designation: pf.designation,
       prix_ht_vente: parseFloat(pf.prix_ht) || 0,
       prix_ttc_vente: parseFloat(pf.prix_ttc) || 0,
-      taux_tva: parseFloat(pf.taux_tva) || 20,
+      taux_tva: resolveProductTvaRate(pf, tauxTvaList.value),
       unite: 'U_Composé'
     }))
     
     products.value = [...activeProducts, ...mappedPFs]
     produits.value = activeProducts
     projects.value = prRes.data.data || prRes.data || []
-    tauxTvaList.value = tvaRes.data.data || tvaRes.data || []
 
     if (!isNew.value) {
       const { data } = await api.get(`/devis/${route.params.id}`)

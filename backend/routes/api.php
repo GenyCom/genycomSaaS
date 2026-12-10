@@ -233,9 +233,13 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\TenantMiddleware::class]
         Route::delete('roles/{id}', [\App\Http\Controllers\Api\Parametrage\TenantRoleController::class, 'destroy'])->middleware('permission:roles.manage');
 
         // Dynamic reference CRUD handles: 'taux-tva', 'devises', 'entrepots', 'modes-reglement', 'conditions-reglement', 'familles-produit'
-        Route::apiResource('referentiels/{type}', App\Http\Controllers\Api\Parametrage\ReferentielController::class)
-             ->parameters(['{type}' => 'id'])
-             ->middleware('permission:parametrage.edit');
+        Route::get('referentiels/{type}', [App\Http\Controllers\Api\Parametrage\ReferentielController::class, 'index']);
+        Route::get('referentiels/{type}/{id}', [App\Http\Controllers\Api\Parametrage\ReferentielController::class, 'show']);
+        Route::middleware('permission:parametrage.edit')->group(function () {
+            Route::post('referentiels/{type}', [App\Http\Controllers\Api\Parametrage\ReferentielController::class, 'store']);
+            Route::match(['put', 'patch'], 'referentiels/{type}/{id}', [App\Http\Controllers\Api\Parametrage\ReferentielController::class, 'update']);
+            Route::delete('referentiels/{type}/{id}', [App\Http\Controllers\Api\Parametrage\ReferentielController::class, 'destroy']);
+        });
     });
 
     // Notifications

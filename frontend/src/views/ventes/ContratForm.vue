@@ -132,6 +132,7 @@ import { useRouter, useRoute } from 'vue-router'
 import api from '../../services/api'
 import { toast } from '../../services/toastService'
 import ConfirmModal from '../../components/shared/ConfirmModal.vue'
+import { getDefaultTvaRate, resolveProductTvaRate } from '../../utils/tva'
 
 const router = useRouter()
 const route = useRoute()
@@ -151,15 +152,18 @@ const form = ref({
 
 const clients = ref([])
 const produits = ref([])
+const tauxTvaList = ref([])
 
 onMounted(async () => {
   try {
-    const [resClients, resProduits] = await Promise.all([
+    const [resClients, resProduits, resTva] = await Promise.all([
       api.get('/clients'),
-      api.get('/produits')
+      api.get('/produits'),
+      api.get('/parametrage/referentiels/taux-tva').catch(() => ({ data: { data: [] } }))
     ])
     clients.value = resClients.data?.data || resClients.data || []
     produits.value = resProduits.data?.data || resProduits.data || []
+    tauxTvaList.value = resTva.data?.data || resTva.data || []
 
     if (!isNew.value) {
       const resContrat = await api.get(`/contrats/${route.params.id}`)
@@ -188,7 +192,7 @@ onMounted(async () => {
 })
 
 function addLine() {
-  form.value.lignes.push({ produit_id: '', designation: '', quantite: 1, prix_unitaire: 0, taux_tva: 20 })
+  form.value.lignes.push({ produit_id: '', designation: '', quantite: 1, prix_unitaire: 0, taux_tva: getDefaultTvaRate(tauxTvaList.value) })
 }
 
 function onProduitSelect(ligne) {
@@ -197,7 +201,7 @@ function onProduitSelect(ligne) {
     if (prod) {
       ligne.designation = prod.nom || prod.designation
       ligne.prix_unitaire = prod.prix_vente
-      ligne.taux_tva = prod.taux_tva !== undefined ? prod.taux_tva : 20
+      ligne.taux_tva = resolveProductTvaRate(prod, tauxTvaList.value)
     }
   }
 }

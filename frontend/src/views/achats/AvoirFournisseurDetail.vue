@@ -125,7 +125,7 @@
               <td><input v-model="ligne.prix_unitaire" type="number" step="0.01" class="saas-input-table text-right font-mono" /></td>
               <td>
                 <select v-model="ligne.taux_tva" class="saas-input-table text-center font-mono">
-                  <option v-for="t in tauxTvaList" :key="t.id" :value="parseFloat(t.taux)">{{ parseFloat(t.taux) }}%</option>
+                  <option v-for="opt in getSelectableTvaOptions(tauxTvaList, ligne.taux_tva)" :key="opt.key" :value="opt.value">{{ opt.label }}</option>
                 </select>
               </td>
               <td class="text-right amount-cell">{{ formatMoney(ligne.quantite * ligne.prix_unitaire) }}</td>
@@ -169,6 +169,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import api from '../../services/api'
+import { parseTvaRate, getDefaultTvaRate, resolveProductTvaRate, getSelectableTvaOptions } from '../../utils/tva'
 import { toast } from '../../services/toastService'
 import ConfirmModal from '../../components/shared/ConfirmModal.vue'
 
@@ -224,7 +225,7 @@ onMounted(async () => {
       id: p.id,
       nom: p.designation || p.nom,
       prix_achat: parseFloat(p.prix_achat) || 0,
-      tva: (p.taux_tva !== null && p.taux_tva !== undefined) ? p.taux_tva : 20
+      tva: resolveProductTvaRate(p, tauxTvaList.value)
     }))
 
     if (!isNew.value) {
@@ -235,7 +236,7 @@ onMounted(async () => {
           ...l,
           prix_unitaire: parseFloat(l.prix_unitaire),
           quantite: parseFloat(l.quantite),
-          taux_tva: (l.taux_tva !== null && l.taux_tva !== undefined) ? parseFloat(l.taux_tva) : 20
+          taux_tva: parseTvaRate(l.taux_tva, getDefaultTvaRate(tauxTvaList.value))
         }))
       }
       if (form.value.fournisseur_id) {
@@ -258,21 +259,16 @@ function formatDateDisplay(dateString) {
 }
 
 function addLine() {
-  const defTva = tauxTvaList.value.find(t => t.is_default)
-  const tvaRate = defTva ? parseFloat(defTva.taux) : 20
-  form.value.lignes.push({ produit_id: '', designation: '', quantite: 1, prix_unitaire: 0, taux_tva: tvaRate })
+  form.value.lignes.push({ produit_id: '', designation: '', quantite: 1, prix_unitaire: 0, taux_tva: getDefaultTvaRate(tauxTvaList.value) })
 }
 
 function onProduitSelect(ligne) {
   if (ligne.produit_id) {
     const prod = produits.value.find(p => p.id === ligne.produit_id)
     if (prod) {
-      const defTva = tauxTvaList.value.find(t => t.is_default)
-      const defaultRate = defTva ? parseFloat(defTva.taux) : 20
-      
       ligne.designation = prod.nom
       ligne.prix_unitaire = prod.prix_achat
-      ligne.taux_tva = (prod.tva !== null && prod.tva !== undefined) ? parseFloat(prod.tva) : defaultRate
+      ligne.taux_tva = resolveProductTvaRate(prod.tva, tauxTvaList.value)
     }
   }
 }

@@ -229,7 +229,7 @@
                   </td>
                   <td class="text-center">
                     <select v-if="isNew" v-model="l.taux_tva" class="input-inline-table text-center">
-                      <option v-for="t in tauxTvaList" :key="t.id" :value="parseFloat(t.taux)">{{ parseFloat(t.taux) }}%</option>
+                      <option v-for="opt in getSelectableTvaOptions(tauxTvaList, l.taux_tva)" :key="opt.key" :value="opt.value">{{ opt.label }}</option>
                     </select>
                     <span v-else class="text-center" style="display:block;">{{ getLigneTva(l) }}%</span>
                   </td>
@@ -326,6 +326,7 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import api from '../../services/api'
+import { getDefaultTvaRate, resolveProductTvaRate, getSelectableTvaOptions } from '../../utils/tva'
 import { toast } from '../../services/toastService'
 import ConfirmModal from '../../components/shared/ConfirmModal.vue'
 
@@ -384,8 +385,6 @@ function selectFirstProduct() {
 
 function ajouterProduitAuDocument(produit) {
   const pu = produit.prix_ht_achat || 0
-  const defTva = tauxTvaList.value.find(t => t.is_default)
-  const defaultRate = defTva ? parseFloat(defTva.taux) : 20
 
   form.value.lignes.push({
     produit_id: produit.id,
@@ -393,7 +392,7 @@ function ajouterProduitAuDocument(produit) {
     quantite_commandee: 0,
     quantite_recue: 1,
     prix_unitaire: pu,
-    taux_tva: (produit.taux_tva !== null && produit.taux_tva !== undefined) ? parseFloat(produit.taux_tva) : defaultRate
+    taux_tva: resolveProductTvaRate(produit, tauxTvaList.value)
   })
   searchQuery.value = ''
   searchResults.value = []
@@ -411,7 +410,7 @@ function getLigneTva(ligne) {
   if (ligne.produit && ligne.produit.taux_tva !== undefined && ligne.produit.taux_tva !== null) {
     return parseFloat(ligne.produit.taux_tva)
   }
-  return 20
+  return getDefaultTvaRate(tauxTvaList.value)
 }
 
 function getLigneHT(ligne) {
@@ -446,21 +445,16 @@ function formatDate(d) {
 }
 
 function addLine() {
-  const defTva = tauxTvaList.value.find(t => t.is_default)
-  const tvaRate = defTva ? parseFloat(defTva.taux) : 20
-  form.value.lignes.push({ produit_id: '', designation: '', quantite_commandee: 0, quantite_recue: 1, prix_unitaire: 0, taux_tva: tvaRate })
+  form.value.lignes.push({ produit_id: '', designation: '', quantite_commandee: 0, quantite_recue: 1, prix_unitaire: 0, taux_tva: getDefaultTvaRate(tauxTvaList.value) })
 }
 function removeLine(idx) { form.value.lignes.splice(idx, 1) }
 
 function onProduitSelect(ligne) {
   const p = produits.value.find(x => x.id === ligne.produit_id)
   if (p) {
-    const defTva = tauxTvaList.value.find(t => t.is_default)
-    const defaultRate = defTva ? parseFloat(defTva.taux) : 20
-    
     ligne.designation = p.designation
     ligne.prix_unitaire = p.prix_ht_achat || 0
-    ligne.taux_tva = (p.taux_tva !== null && p.taux_tva !== undefined) ? parseFloat(p.taux_tva) : defaultRate
+    ligne.taux_tva = resolveProductTvaRate(p, tauxTvaList.value)
   }
 }
 

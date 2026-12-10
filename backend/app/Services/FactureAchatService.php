@@ -71,14 +71,17 @@ class FactureAchatService
             $facture->receptionNotes()->attach($idsBR);
 
             $totalHT = 0; $totalTVA = 0;
+            $defaultTva = (float) (\App\Models\TauxTva::where('is_default', true)->value('taux')
+                ?? \App\Models\TauxTva::value('taux')
+                ?? 0);
 
             // 3. Importer les lignes des BR vers la Facture
             foreach ($receptions as $br) {
                 foreach ($br->lignes as $ligneBR) {
-                    $tauxTva = 20.00;
+                    $tauxTva = $defaultTva;
                     // Tente de récupérer la TVA exacte si le produit existe
-                    if ($ligneBR->produit_id && $ligneBR->produit) {
-                        $tauxTva = (float) ($ligneBR->produit->taux_tva ?? 20.00);
+                    if ($ligneBR->produit_id && $ligneBR->produit && $ligneBR->produit->taux_tva !== null) {
+                        $tauxTva = (float) $ligneBR->produit->taux_tva;
                     }
 
                     $ht = $ligneBR->quantite_recue * $ligneBR->prix_unitaire;

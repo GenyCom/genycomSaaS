@@ -131,8 +131,11 @@
               <div class="form-group-custom">
                 <label>Taux TVA Global (%)</label>
                 <select v-model="form.taux_tva">
-                  <option v-for="t in tauxTvaList" :key="t.id" :value="parseFloat(t.taux)">
-                    {{ parseFloat(t.taux) }}% {{ t.libelle ? '(' + t.libelle + ')' : '' }}
+                  <option v-for="t in tauxTvaList" :key="t.id" :value="parseTvaRate(t.taux, 0)">
+                    {{ parseTvaRate(t.taux, 0) }}% {{ t.libelle ? '(' + t.libelle + ')' : '' }}
+                  </option>
+                  <option v-if="form.taux_tva !== '' && form.taux_tva !== null && !hasTvaOption(tauxTvaList, form.taux_tva)" :value="parseTvaRate(form.taux_tva, 0)">
+                    {{ parseTvaRate(form.taux_tva, 0) }}%
                   </option>
                 </select>
               </div>
@@ -398,6 +401,7 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import api from '../../services/api'
 import { toast } from '../../services/toastService'
+import { parseTvaRate, getDefaultTvaRate, hasTvaOption } from '../../utils/tva'
 
 const props = defineProps({
   isNew: {
@@ -418,7 +422,7 @@ const form = ref({
   designation: '',
   detail: '',
   image_path: '',
-  taux_tva: 20,
+  taux_tva: 0,
   components: []
 })
 
@@ -752,6 +756,10 @@ onMounted(async () => {
     productsList.value = (prodRes.data.data || prodRes.data || []).filter(p => p.is_actif !== false)
     tauxTvaList.value = tvaRes.data.data || tvaRes.data || []
 
+    if (isNew.value) {
+      form.value.taux_tva = getDefaultTvaRate(tauxTvaList.value)
+    }
+
     if (!isNew.value) {
       const { data } = await api.get(`/produits-finis/${route.params.id}`)
       const raw = data.data || data
@@ -761,7 +769,7 @@ onMounted(async () => {
         designation: raw.designation || '',
         detail: raw.detail || '',
         image_path: raw.image_path || '',
-        taux_tva: parseFloat(raw.taux_tva) || 20,
+        taux_tva: parseTvaRate(raw.taux_tva, getDefaultTvaRate(tauxTvaList.value)),
         components: (raw.nomenclature || []).map(n => ({
           produit_id: n.produit_id,
           reference: n.produit?.reference,

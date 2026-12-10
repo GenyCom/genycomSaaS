@@ -225,8 +225,11 @@
               <div class="form-group-custom">
                 <label>Taux TVA (%)</label>
                 <select v-model="form.taux_tva" @change="recalcTTC">
-                  <option v-for="t in tauxTvaList" :key="t.id" :value="String(parseFloat(t.taux))">
-                    {{ parseFloat(t.taux) }}% {{ t.libelle ? '(' + t.libelle + ')' : '' }}
+                  <option v-for="t in tauxTvaList" :key="t.id" :value="String(parseTvaRate(t.taux, 0))">
+                    {{ parseTvaRate(t.taux, 0) }}% {{ t.libelle ? '(' + t.libelle + ')' : '' }}
+                  </option>
+                  <option v-if="form.taux_tva !== '' && !hasTvaOption(tauxTvaList, form.taux_tva)" :value="String(parseTvaRate(form.taux_tva, 0))">
+                    {{ parseTvaRate(form.taux_tva, 0) }}%
                   </option>
                 </select>
               </div>
@@ -381,6 +384,7 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import api from '../../services/api'
+import { parseTvaRate, getDefaultTvaRate, hasTvaOption } from '../../utils/tva'
 
 const props = defineProps({
   id: [String, Number],
@@ -403,7 +407,7 @@ const form = ref({
   prix_ht_achat: 0,
   marge_pourcentage: 20,
   prix_ht_vente: 0,
-  taux_tva: '20',
+  taux_tva: '0',
   prix_ttc_vente: 0,
   unite: 'Unité',
   stock_min: 5,
@@ -672,14 +676,13 @@ onMounted(async () => {
     try {
       const { data } = await api.get(`/produits/${route.params.id}`)
       const p = data.data || data
-      const defTva = tauxTvaList.value.find(t => t.is_default) || tauxTvaList.value[0]
-      const defaultRateStr = defTva ? String(parseFloat(defTva.taux)) : '20'
+      const defaultRateStr = String(getDefaultTvaRate(tauxTvaList.value))
       
       form.value = { 
         ...form.value, 
         ...p,
         reference_oem: p.reference_oem || '',
-        taux_tva: p.taux_tva !== null && p.taux_tva !== undefined ? String(parseFloat(p.taux_tva)) : defaultRateStr,
+        taux_tva: p.taux_tva !== null && p.taux_tva !== undefined ? String(parseTvaRate(p.taux_tva, 0)) : defaultRateStr,
         prix_ht_achat: p.prix_ht_achat || p.prix_achat_ht || 0,
         prix_ht_vente: p.prix_ht_vente || p.prix_vente_ht || 0,
         detail: p.detail || p.description || ''

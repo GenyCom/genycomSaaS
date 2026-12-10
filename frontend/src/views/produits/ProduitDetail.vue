@@ -327,7 +327,7 @@ const form = ref({
   code_barre: '',
   prix_ht_achat: 0,
   prix_ht_vente: 0,
-  taux_tva: '20',
+  taux_tva: '0',
   prix_ttc_vente: 0,
   unite: 'Unité',
   stock_initial: 0,
@@ -391,7 +391,7 @@ const loadProduct = async () => {
      form.value = { 
        ...form.value, 
        ...p,
-       taux_tva: p.taux_tva !== null && p.taux_tva !== undefined ? String(parseFloat(p.taux_tva)) : '20'
+       taux_tva: p.taux_tva !== null && p.taux_tva !== undefined ? String(parseFloat(p.taux_tva)) : '0'
      }
      familles.value = fRes.data || []
   } catch (e) {

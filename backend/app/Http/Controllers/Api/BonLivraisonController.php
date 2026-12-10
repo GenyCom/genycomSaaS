@@ -56,6 +56,7 @@ class BonLivraisonController extends Controller
             'lignes.*.quantite_livree' => 'required|numeric|min:0.001',
             'lignes.*.unite'         => 'nullable|string|max:50',
             'lignes.*.prix_unitaire' => 'required|numeric|min:0',
+            'lignes.*.taux_tva'      => 'nullable|numeric|min:0|max:100',
         ]);
 
         $tenantId = $request->get('current_tenant')->id;
@@ -99,12 +100,24 @@ class BonLivraisonController extends Controller
             ]);
 
             $totalHt = 0; $totalTva = 0;
+            $defaultTva = (float) (\App\Models\TauxTva::where('is_default', true)->value('taux')
+                ?? \App\Models\TauxTva::value('taux')
+                ?? 0);
 
             foreach ($data['lignes'] as $index => $ligne) {
                 $pu = (float)$ligne['prix_unitaire'];
                 $qty = (float)$ligne['quantite_livree'];
                 $ht = $pu * $qty;
-                $tva = $ht * 0.20; // Défaut 20% si direct
+
+                $tauxTva = isset($ligne['taux_tva']) && $ligne['taux_tva'] !== ''
+                    ? (float) $ligne['taux_tva']
+                    : (!empty($ligne['produit_id'])
+                        ? (float) (\App\Models\Produit::where('id', $ligne['produit_id'])->value('taux_tva') ?? $defaultTva)
+                        : (!empty($ligne['produit_fini_id'])
+                            ? (float) (\App\Models\ProduitFini::where('id', $ligne['produit_fini_id'])->value('taux_tva') ?? $defaultTva)
+                            : $defaultTva));
+
+                $tva = $ht * ($tauxTva / 100);
 
                 $lbl = \App\Models\LigneBonLivraison::create([
                     'tenant_id'        => $tenantId,
@@ -117,7 +130,7 @@ class BonLivraisonController extends Controller
                     'quantite_livree'  => $qty,
                     'unite'            => $ligne['unite'] ?? null,
                     'prix_unitaire'    => $pu,
-                    'taux_tva'         => 20,
+                    'taux_tva'         => $tauxTva,
                     'montant_ht'       => $ht,
                     'montant_tva'      => $tva,
                     'montant_ttc'      => $ht + $tva,

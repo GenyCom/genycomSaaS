@@ -129,7 +129,7 @@
               <td><input v-model="ligne.prix_unitaire" type="number" step="0.01" class="saas-input-table text-right font-mono" /></td>
               <td>
                 <select v-model="ligne.taux_tva" class="saas-input-table text-center font-mono">
-                  <option v-for="t in tauxTvaList" :key="t.id" :value="parseFloat(t.taux)">{{ parseFloat(t.taux) }}%</option>
+                  <option v-for="opt in getSelectableTvaOptions(tauxTvaList, ligne.taux_tva)" :key="opt.key" :value="opt.value">{{ opt.label }}</option>
                 </select>
               </td>
               <td class="text-right amount-cell">{{ formatMoney(ligne.quantite * ligne.prix_unitaire) }}</td>
@@ -173,6 +173,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import api from '../../services/api'
+import { parseTvaRate, getDefaultTvaRate, resolveProductTvaRate, getSelectableTvaOptions } from '../../utils/tva'
 import { toast } from '../../services/toastService'
 import ConfirmModal from '../../components/shared/ConfirmModal.vue'
 
@@ -233,7 +234,7 @@ onMounted(async () => {
       is_fini: false,
       nom: p.designation || p.nom,
       prix_vente: parseFloat(p.prix_vente || p.prix_ht_vente) || 0,
-      tva: (p.taux_tva !== null && p.taux_tva !== undefined) ? p.taux_tva : 20
+      tva: resolveProductTvaRate(p, tauxTvaList.value)
     }))
     
     const rawPFs = resPf.data.data || resPf.data || []
@@ -243,7 +244,7 @@ onMounted(async () => {
       is_fini: true,
       nom: '[COMPOSÉ] ' + (pf.designation || pf.nom),
       prix_vente: parseFloat(pf.prix_ht) || 0,
-      tva: parseFloat(pf.taux_tva) || 20
+      tva: resolveProductTvaRate(pf, tauxTvaList.value)
     }))
     
     produits.value = [...activeProducts, ...mappedPFs]
@@ -261,7 +262,7 @@ onMounted(async () => {
             selected_key: id ? (isFini ? 'fini_' + id : 'std_' + id) : '',
             prix_unitaire: parseFloat(l.prix_unitaire),
             quantite: parseFloat(l.quantite),
-            taux_tva: (l.taux_tva !== null && l.taux_tva !== undefined) ? parseFloat(l.taux_tva) : 20
+            taux_tva: parseTvaRate(l.taux_tva, getDefaultTvaRate(tauxTvaList.value))
           }
         })
       }
@@ -285,8 +286,7 @@ function formatDateDisplay(dateString) {
 }
 
 function addLine() {
-  const defTva = tauxTvaList.value.find(t => t.is_default)
-  const tvaRate = defTva ? parseFloat(defTva.taux) : 20
+  const tvaRate = getDefaultTvaRate(tauxTvaList.value)
   form.value.lignes.push({ selected_key: '', produit_id: '', designation: '', quantite: 1, prix_unitaire: 0, taux_tva: tvaRate })
 }
 
@@ -297,15 +297,12 @@ function onProduitSelect(ligne) {
     
     const prod = produits.value.find(p => p.id === id && p.is_fini === isFini)
     if (prod) {
-      const defTva = tauxTvaList.value.find(t => t.is_default)
-      const defaultRate = defTva ? parseFloat(defTva.taux) : 20
-      
       ligne.produit_id = isFini ? null : id
       ligne.produit_fini_id = isFini ? id : null
       ligne.is_produit_fini = isFini
       ligne.designation = prod.nom
       ligne.prix_unitaire = prod.prix_vente
-      ligne.taux_tva = (prod.tva !== null && prod.tva !== undefined) ? parseFloat(prod.tva) : defaultRate
+      ligne.taux_tva = resolveProductTvaRate(prod.tva, tauxTvaList.value)
     }
   } else {
     ligne.produit_id = null
