@@ -24,9 +24,24 @@ class StockController extends Controller
         $allowedSorts = ['quantite', 'updated_at', 'id'];
         $sortBy = in_array($request->sort_by, $allowedSorts, true) ? $request->sort_by : 'id';
         $sortDir = strtolower((string) $request->sort_dir) === 'asc' ? 'asc' : 'desc';
+        $deletedFilter = in_array($request->deleted_filter, ['actifs', 'supprimes', 'tous'], true)
+            ? $request->deleted_filter
+            : 'actifs';
 
-        $baseQuery = Stock::with(['produit:id,reference,designation,unite,is_service,seuil_alerte', 'entrepot'])
-            ->whereHas('produit', function ($pq) use ($request) {
+        $baseQuery = Stock::with([
+                'produit' => function ($pq) {
+                    $pq->withTrashed()
+                       ->select('id', 'reference', 'designation', 'unite', 'is_service', 'seuil_alerte', 'deleted_at');
+                },
+                'entrepot'
+            ])
+            ->whereHas('produit', function ($pq) use ($request, $deletedFilter) {
+                if ($deletedFilter === 'supprimes') {
+                    $pq->onlyTrashed();
+                } elseif ($deletedFilter === 'tous') {
+                    $pq->withTrashed();
+                }
+
                 $pq->where('is_service', false);
                 if ($request->filled('search')) {
                     $v = trim((string) $request->search);
@@ -57,10 +72,10 @@ class StockController extends Controller
                     $q->where('quantite', '<=', 0);
                 } elseif ($statut === 'alerte') {
                     $q->where('quantite', '>', 0)
-                      ->whereHas('produit', fn($pq) => $pq->whereColumn('stocks.quantite', '<=', 'produits.seuil_alerte'));
+                      ->whereHas('produit', fn($pq) => $pq->withTrashed()->whereColumn('stocks.quantite', '<=', 'produits.seuil_alerte'));
                 } elseif ($statut === 'disponible') {
                     $q->where('quantite', '>', 0)
-                      ->whereHas('produit', fn($pq) => $pq->whereColumn('stocks.quantite', '>', 'produits.seuil_alerte'));
+                      ->whereHas('produit', fn($pq) => $pq->withTrashed()->whereColumn('stocks.quantite', '>', 'produits.seuil_alerte'));
                 }
             })
             ->orderBy($sortBy, $sortDir)
@@ -131,7 +146,10 @@ class StockController extends Controller
 
     public function show($id): JsonResponse
     {
-        $stock = Stock::with(['produit', 'entrepot'])->findOrFail($id);
+        $stock = Stock::with([
+            'produit' => fn($q) => $q->withTrashed(),
+            'entrepot',
+        ])->findOrFail($id);
         
         $mouvements = MouvementStock::with('auteur:id,nom,prenom')
             ->where('produit_id', $stock->produit_id)

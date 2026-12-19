@@ -22,15 +22,16 @@ class StockService
      */
     public function getDefaultEntrepotId($tenantId)
     {
-        // 1. Chercher d'abord un entrepôt marqué comme par défaut
-        $entrepot = Entrepot::where('tenant_id', $tenantId)->where('is_default', true)->first();
+        // 1. Chercher d'abord un entrepôt marqué comme par défaut (tenant courant, sinon sur la base tenant isolée)
+        $entrepot = Entrepot::where('tenant_id', $tenantId)->where('is_default', true)->first()
+            ?? Entrepot::where('is_default', true)->first();
         
         if (!$entrepot) {
-            // 2. Si aucun n'est par défaut, chercher si le code DEP-PPAL existe déjà (pour éviter le doublon SQL)
-            $entrepot = Entrepot::where('tenant_id', $tenantId)->where('code', 'DEP-PPAL')->first();
+            // 2. Si aucun n'est marqué par défaut, promouvoir un entrepôt existant (priorité DEP-PPAL puis premier trouvé)
+            $entrepot = Entrepot::where('code', 'DEP-PPAL')->first()
+                ?? Entrepot::orderBy('id', 'asc')->first();
             
             if ($entrepot) {
-                // On le marque comme défaut pour la prochaine fois
                 $entrepot->update(['is_default' => true]);
             } else {
                 // 3. Sinon seulement on le crée

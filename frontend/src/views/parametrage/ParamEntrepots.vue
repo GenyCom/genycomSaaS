@@ -22,19 +22,25 @@
           <h4>{{ entrepotForm.isEdit ? 'Modifier l\'entrepôt' : 'Nouvel entrepôt' }}</h4>
           <div class="form-row-custom">
             <div class="form-group-custom" style="flex: 2;">
-              <label>Nom de l'entrepôt</label>
-              <input v-model="entrepotForm.data.nom" type="text" placeholder="Ex: Magasin Principal" />
+              <label>Nom de l'entrepôt <span class="text-danger">*</span></label>
+              <input v-model="entrepotForm.data.nom" type="text" maxlength="100" placeholder="Ex: Magasin Principal" />
             </div>
             <div class="form-group-custom" style="flex: 1;">
-              <label>Code court</label>
-              <input v-model="entrepotForm.data.code" type="text" placeholder="Ex: MAG-01" />
+              <label>Code court <span class="text-danger">*</span></label>
+              <input v-model="entrepotForm.data.code" type="text" maxlength="20" placeholder="Ex: MAG-01" />
             </div>
           </div>
           <div class="form-row-custom">
             <div class="form-group-custom">
               <label>Adresse (Optionnelle)</label>
-              <input v-model="entrepotForm.data.adresse" type="text" placeholder="Adresse complète de localisation..." />
+              <input v-model="entrepotForm.data.adresse" type="text" maxlength="500" placeholder="Adresse complète de localisation..." />
             </div>
+          </div>
+          <div class="form-group-custom checkbox-group">
+            <label class="checkbox-label-custom">
+              <input type="checkbox" v-model="entrepotForm.data.is_default" />
+              <span class="checkbox-text">Définir comme entrepôt par défaut (désactive automatiquement les autres)</span>
+            </label>
           </div>
           <div class="form-actions">
             <button class="btn-save-mini" @click="saveEntrepot" :disabled="loading">Sauvegarder</button>
@@ -46,9 +52,9 @@
           <thead>
             <tr>
               <th style="width: 15%">Code</th>
-              <th style="width: 30%">Nom de l'Entrepôt</th>
-              <th style="width: 35%">Adresse</th>
-              <th class="text-center" style="width: 10%">Statut</th>
+              <th style="width: 28%">Nom de l'Entrepôt</th>
+              <th style="width: 30%">Adresse</th>
+              <th class="text-center" style="width: 17%">Statut</th>
               <th class="text-right" style="width: 10%">Actions</th>
             </tr>
           </thead>
@@ -59,13 +65,28 @@
               <td class="text-muted">{{ item.adresse || '---' }}</td>
               <td class="text-center">
                 <span v-if="item.is_default" class="badge-principal">Par défaut</span>
+                <button
+                  v-else
+                  type="button"
+                  class="btn-set-default"
+                  :disabled="loading"
+                  @click="setDefaultEntrepot(item)"
+                  title="Définir comme entrepôt par défaut"
+                >
+                  Définir par défaut
+                </button>
               </td>
               <td>
                 <div class="actions-group">
                   <button class="action-btn edit" @click="editEntrepot(item)" title="Modifier">
                     <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                   </button>
-                  <button class="action-btn delete" @click="deleteItem(item.id)" title="Supprimer">
+                  <button
+                    class="action-btn delete"
+                    :disabled="item.is_default && entrepots.length > 1"
+                    :title="item.is_default && entrepots.length > 1 ? 'Définissez d\'abord un autre entrepôt par défaut' : 'Supprimer'"
+                    @click="deleteItem(item)"
+                  >
                     <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
                   </button>
                 </div>
@@ -116,37 +137,79 @@ const loadData = async () => {
 }
 
 const openForm = () => {
-  entrepotForm.value = { show: true, isEdit: false, data: { nom: '', code: '', adresse: '' } }
+  entrepotForm.value = {
+    show: true,
+    isEdit: false,
+    data: { nom: '', code: '', adresse: '', is_default: entrepots.value.length === 0 }
+  }
 }
 
 const editEntrepot = (item) => {
-  entrepotForm.value = { show: true, isEdit: true, data: { ...item } }
+  entrepotForm.value = {
+    show: true,
+    isEdit: true,
+    data: {
+      id: item.id,
+      nom: item.nom ?? '',
+      code: item.code ?? '',
+      adresse: item.adresse ?? '',
+      is_default: Boolean(item.is_default),
+    }
+  }
 }
 
 const saveEntrepot = async () => {
-  if (!entrepotForm.value.data.nom || !entrepotForm.value.data.code) {
+  const nom = String(entrepotForm.value.data.nom ?? '').trim()
+  const code = String(entrepotForm.value.data.code ?? '').trim()
+  const adresse = String(entrepotForm.value.data.adresse ?? '').trim() || null
+  const isDefault = Boolean(entrepotForm.value.data.is_default)
+
+  if (!nom || !code) {
     return toast.error("Veuillez remplir le nom et le code court.")
   }
+
+  const payload = { nom, code, adresse, is_default: isDefault }
+
   loading.value = true
   try {
     if (entrepotForm.value.isEdit) {
-      await api.put(`/parametrage/referentiels/entrepots/${entrepotForm.value.data.id}`, entrepotForm.value.data)
+      await api.put(`/parametrage/referentiels/entrepots/${entrepotForm.value.data.id}`, payload)
       toast.success("Entrepôt mis à jour avec succès.")
     } else {
-      await api.post('/parametrage/referentiels/entrepots', entrepotForm.value.data)
+      await api.post('/parametrage/referentiels/entrepots', payload)
       toast.success("Nouvel entrepôt ajouté.")
     }
     entrepotForm.value.show = false
-    loadData()
-  } catch(e) {
-    toast.error("Erreur : Le code doit être unique ou les données sont invalides.")
+    await loadData()
+  } catch (e) {
+    if (!e?.response) {
+      toast.error("Erreur : Le code doit être unique ou les données sont invalides.")
+    }
   } finally {
     loading.value = false
   }
 }
 
-const deleteItem = (id) => {
-  itemToDelete.value = id
+const setDefaultEntrepot = async (item) => {
+  loading.value = true
+  try {
+    await api.put(`/parametrage/referentiels/entrepots/${item.id}`, { is_default: true })
+    toast.success(`"${item.nom}" défini comme entrepôt par défaut.`)
+    await loadData()
+  } catch (e) {
+    if (!e?.response) {
+      toast.error("Erreur lors de la mise à jour du statut par défaut.")
+    }
+  } finally {
+    loading.value = false
+  }
+}
+
+const deleteItem = (item) => {
+  if (item.is_default && entrepots.value.length > 1) {
+    return toast.error("Définissez d'abord un autre entrepôt par défaut avant de supprimer celui-ci.")
+  }
+  itemToDelete.value = item.id
   showConfirm.value = true
 }
 
@@ -156,9 +219,11 @@ const executeDelete = async () => {
   try {
     await api.delete(`/parametrage/referentiels/entrepots/${itemToDelete.value}`)
     toast.success("Entrepôt supprimé avec succès.")
-    loadData()
+    await loadData()
   } catch (e) {
-    toast.error("Impossible. Cet entrepôt contient potentiellement des stocks ou des historiques.")
+    if (!e?.response) {
+      toast.error("Impossible. Cet entrepôt contient potentiellement des stocks ou des historiques.")
+    }
   } finally {
     itemToDelete.value = null
   }
@@ -224,6 +289,12 @@ onMounted(() => {
 .text-center { text-align: center; }
 .text-accent { color: var(--c-accent); }
 .text-muted { color: var(--c-muted); }
+.text-danger { color: #DC2626; }
+
+.checkbox-group { margin-top: 4px; }
+.checkbox-label-custom { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.checkbox-label-custom input { width: 16px; height: 16px; cursor: pointer; }
+.checkbox-text { font-size: 0.78rem; font-weight: 600; color: var(--c-text); }
 
 .badge-principal { 
   font-size: 0.65rem; 
@@ -238,11 +309,33 @@ onMounted(() => {
   display: inline-block; 
 }
 
+.btn-set-default {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--c-accent);
+  background: #fff;
+  border: 1px solid #C7D2FE;
+  padding: 4px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s;
+}
+.btn-set-default:hover:not(:disabled) {
+  background: var(--c-accent-bg);
+  border-color: var(--c-accent);
+}
+.btn-set-default:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 /* ─── Actions Table ─── */
 .actions-group { display: flex; gap: 6px; justify-content: flex-end; }
 .action-btn { width: 28px; height: 28px; border-radius: 6px; border: 1.5px solid var(--c-border); background: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--c-muted); transition: all .2s; }
-.action-btn:hover.edit { color: var(--c-accent); border-color: var(--c-accent); background: var(--c-accent-bg); }
-.action-btn:hover.delete { color: #DC2626; border-color: #DC2626; background: #FEF2F2; }
+.action-btn:hover.edit:not(:disabled) { color: var(--c-accent); border-color: var(--c-accent); background: var(--c-accent-bg); }
+.action-btn:hover.delete:not(:disabled) { color: #DC2626; border-color: #DC2626; background: #FEF2F2; }
+.action-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 
 /* ─── Toast ─── */
 .toast-notification { position: fixed; top: 1.5rem; right: 1.5rem; padding: 1rem 1.5rem; border-radius: 10px; z-index: 9999; box-shadow: 0 10px 25px rgba(0,0,0,0.15); font-weight: 600; font-size: 0.9rem; }

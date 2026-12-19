@@ -106,6 +106,11 @@
           <option value="alerte">Sous seuil</option>
           <option value="rupture">Rupture</option>
         </select>
+        <select v-model="deletedFilter" class="warehouse-select" @change="onFilterChange" title="Filtrer selon le statut des produits">
+          <option value="actifs">Produits actifs</option>
+          <option value="supprimes">Produits supprimés</option>
+          <option value="tous">Actifs + supprimés</option>
+        </select>
         <select v-model="sortOrder" class="warehouse-select" @change="onFilterChange">
           <option value="id_desc">Plus récents</option>
           <option value="quantite_desc">Stock décroissant</option>
@@ -134,24 +139,27 @@
             </tr>
           </thead>
           <tbody>
-            <tr v-for="s in stock" :key="s.id" class="table-row">
+            <tr v-for="s in stock" :key="s.id" class="table-row" :class="{ 'row-deleted': isDeletedProduct(s) }">
               <td>
                 <div class="product-info">
-                  <span class="code-badge mono">{{ s.produit?.reference }}</span>
-                  <div class="product-name">{{ s.produit?.designation }}</div>
+                  <div class="product-badges">
+                    <span class="code-badge mono" :class="{ 'text-strike': isDeletedProduct(s) }">{{ s.produit?.reference }}</span>
+                    <span v-if="isDeletedProduct(s)" class="deleted-badge">Supprimé</span>
+                  </div>
+                  <div class="product-name" :class="{ 'text-strike': isDeletedProduct(s) }">{{ s.produit?.designation }}</div>
                 </div>
               </td>
               <td>
-                <div class="warehouse-tag">{{ s.entrepot?.nom || 'Dépôt Inconnu' }}</div>
+                <div class="warehouse-tag" :class="{ 'text-strike': isDeletedProduct(s) }">{{ s.entrepot?.nom || 'Dépôt Inconnu' }}</div>
               </td>
               <td class="text-right">
-                <span class="amount-cell">{{ formatStockNumber(s.quantite_physique) }} <small class="text-muted">{{ s.produit?.unite || '' }}</small></span>
+                <span class="amount-cell" :class="{ 'text-strike': isDeletedProduct(s) }">{{ formatStockNumber(s.quantite_physique) }} <small class="text-muted">{{ s.produit?.unite || '' }}</small></span>
               </td>
               <td class="text-right">
-                <span class="amount-cell text-muted">{{ formatStockNumber(s.quantite_reservee) }}</span>
+                <span class="amount-cell text-muted" :class="{ 'text-strike': isDeletedProduct(s) }">{{ formatStockNumber(s.quantite_reservee) }}</span>
               </td>
               <td class="text-right">
-                <div class="amount-cell" :class="{'text-danger font-black': s.quantite_disponible <= 0, 'text-accent': s.quantite_disponible > 0}">
+                <div class="amount-cell" :class="{'text-danger font-black': s.quantite_disponible <= 0, 'text-accent': s.quantite_disponible > 0, 'text-strike': isDeletedProduct(s)}">
                   {{ formatStockNumber(s.quantite_disponible) }} <small class="text-muted">{{ s.produit?.unite || '' }}</small>
                 </div>
               </td>
@@ -162,7 +170,12 @@
               </td>
               <td class="text-right">
                 <div class="actions-group">
-                    <button class="action-btn" title="Ajuster le stock" @click="openAction(s, 'adjust')">
+                    <button
+                      class="action-btn"
+                      :disabled="isDeletedProduct(s)"
+                      :title="isDeletedProduct(s) ? 'Produit supprimé (consultation uniquement)' : 'Ajuster le stock'"
+                      @click="openAction(s, 'adjust')"
+                    >
                       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                     </button>
                     <button class="action-btn" title="Historique des mouvements" @click="openHistory(s)">
@@ -173,7 +186,12 @@
                       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="7.5 4.21 12 6.81 16.5 4.21"/><polyline points="7.5 19.79 7.5 14.6 3 12"/><polyline points="21 12 16.5 14.6 16.5 19.79"/></svg>
                     </button>
                     -->
-                    <button class="action-btn" title="Transférer" @click="openAction(s, 'transfer')">
+                    <button
+                      class="action-btn"
+                      :disabled="isDeletedProduct(s)"
+                      :title="isDeletedProduct(s) ? 'Produit supprimé (consultation uniquement)' : 'Transférer'"
+                      @click="openAction(s, 'transfer')"
+                    >
                       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
                     </button>
                 </div>
@@ -284,6 +302,7 @@ const loading = ref(true)
 const searchQuery = ref('')
 const selectedWarehouse = ref('')
 const selectedStatus = ref('')
+const deletedFilter = ref('actifs')
 const sortOrder = ref('id_desc')
 const currentPage = ref(1)
 const perPage = ref(25)
@@ -338,6 +357,7 @@ const buildStockParams = (override = {}) => {
     search: searchQuery.value.trim() || undefined,
     entrepot_id: selectedWarehouse.value || undefined,
     statut: selectedStatus.value || undefined,
+    deleted_filter: deletedFilter.value,
     sort_by: sortBy,
     sort_dir: sortDir,
     ...override
@@ -416,7 +436,7 @@ const exportCSV = async () => {
     }
   }
 
-  const headers = ['Référence', 'Désignation', 'Entrepôt', 'Physique', 'Réservé', 'Disponible', 'État']
+  const headers = ['Référence', 'Désignation', 'Statut Produit', 'Entrepôt', 'Physique', 'Réservé', 'Disponible', 'État']
   
   const escapeCSV = (val) => {
     if (val === null || val === undefined) return '';
@@ -430,6 +450,7 @@ const exportCSV = async () => {
   const rows = rowsToExport.map(s => [
     escapeCSV(s.produit?.reference),
     escapeCSV(s.produit?.designation),
+    isDeletedProduct(s) ? 'Supprimé' : 'Actif',
     escapeCSV(s.entrepot?.nom),
     s.quantite_physique,
     s.quantite_reservee,
@@ -456,7 +477,10 @@ const formatStockNumber = (val) => {
   return num % 1 === 0 ? num.toString() : num.toFixed(3).replace(/\.?0+$/, '')
 }
 
+const isDeletedProduct = (s) => Boolean(s?.produit?.deleted_at)
+
 const openAction = (item, mode) => {
+  if (isDeletedProduct(item)) return
   selectedStock.value = item
   modalMode.value = mode
   isModalOpen.value = true
@@ -586,6 +610,15 @@ onMounted(fetchData)
 .saas-table th { background: #F9FAFB; padding: 14px 20px; font-size: .72rem; font-weight: 700; text-transform: uppercase; color: var(--c-muted); border-bottom: 1px solid var(--c-border); }
 .saas-table td { padding: 16px 20px; border-bottom: 1px solid var(--c-border); vertical-align: middle; color: var(--c-text); font-size: 0.9rem;}
 .table-row:hover { background: #F9FAFB; }
+.table-row.row-deleted { background: #FAFAFA; opacity: 0.72; }
+.table-row.row-deleted:hover { background: #F3F4F6; }
+.text-strike { text-decoration: line-through; text-decoration-thickness: 1.5px; }
+.product-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.deleted-badge {
+  font-size: .65rem; font-weight: 800; text-transform: uppercase;
+  color: #991B1B; background: #FEE2E2; border: 1px solid #FECACA;
+  padding: 2px 7px; border-radius: 999px; letter-spacing: .02em;
+}
 
 .table-footer { background: #F8FAFC; border-top: 2px solid var(--c-border); }
 .table-footer td { padding: 14px 20px; font-size: 0.95rem; color: var(--c-text); }
@@ -613,7 +646,8 @@ onMounted(fetchData)
 .actions-group { display: flex; gap: 8px; justify-content: flex-end; }
 /* Correction de la classe action-btn au lieu de btn-icon */
 .action-btn { width: 32px; height: 32px; border-radius: 8px; border: 1.5px solid var(--c-border); background: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--c-muted); transition: all .2s; }
-.action-btn:hover { color: var(--c-accent); border-color: var(--c-accent); background: var(--c-accent-bg); }
+.action-btn:hover:not(:disabled) { color: var(--c-accent); border-color: var(--c-accent); background: var(--c-accent-bg); }
+.action-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 
 .text-right { text-align: right; }
 .text-center { text-align: center; }

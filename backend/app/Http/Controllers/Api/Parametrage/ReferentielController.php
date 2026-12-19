@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\Parametrage;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
 
 class ReferentielController extends Controller
 {
@@ -52,8 +53,8 @@ class ReferentielController extends Controller
                 'actif'          => 'boolean',
             ],
             'entrepots' => [
-                'code'           => "{$requiredOrSometimes}|string|max:50",
-                'nom'            => "{$requiredOrSometimes}|string|max:255",
+                'code'           => "{$requiredOrSometimes}|string|max:20",
+                'nom'            => "{$requiredOrSometimes}|string|max:100",
                 'adresse'        => 'nullable|string|max:500',
                 'responsable_id' => 'nullable|integer',
                 'is_default'     => 'boolean',
@@ -124,11 +125,20 @@ class ReferentielController extends Controller
         
         $data = $request->validate($this->getRulesFor($type));
 
-        if ($data['is_default'] ?? false) {
-            $class::query()->update(['is_default' => false]);
+        if ($type === 'entrepots' && !($data['is_default'] ?? false)) {
+            if (!$class::where('is_default', true)->exists()) {
+                $data['is_default'] = true;
+            }
         }
 
-        $item = $class::create($data);
+        $item = DB::connection('tenant')->transaction(function () use ($class, $data) {
+            if ($data['is_default'] ?? false) {
+                $class::query()->update(['is_default' => false]);
+            }
+
+            return $class::create($data);
+        });
+
         return response()->json($item, 201);
     }
 
@@ -153,13 +163,24 @@ class ReferentielController extends Controller
         $item = $class::findOrFail($id);
         $data = $request->validate($this->getRulesFor($type, true));
 
-        if ($data['is_default'] ?? false) {
-            $class::where('id', '!=', $id)->update(['is_default' => false]);
+        if ($type === 'entrepots' && array_key_exists('is_default', $data) && !$data['is_default']) {
+            $otherDefaultExists = $class::where('id', '!=', $id)->where('is_default', true)->exists();
+            if (!$otherDefaultExists) {
+                return response()->json([
+                    'message' => 'Un entrepôt par défaut doit toujours rester défini. Activez d\'abord un autre entrepôt par défaut.'
+                ], 422);
+            }
         }
 
-        $item->update($data);
+        DB::connection('tenant')->transaction(function () use ($class, $item, $data, $id) {
+            if ($data['is_default'] ?? false) {
+                $class::where('id', '!=', $id)->update(['is_default' => false]);
+            }
+
+            $item->update($data);
+        });
         
-        return response()->json($item);
+        return response()->json($item->fresh());
     }
 
     public function destroy(Request $request, $type, $id): JsonResponse
@@ -170,6 +191,12 @@ class ReferentielController extends Controller
         }
         
         $item = $class::findOrFail($id);
+
+        if ($type === 'entrepots' && $item->is_default && $class::where('id', '!=', $id)->exists()) {
+            return response()->json([
+                'message' => 'Impossible de supprimer l\'entrepôt par défaut. Définissez d\'abord un autre entrepôt par défaut.'
+            ], 422);
+        }
 
         try {
             $item->delete();
