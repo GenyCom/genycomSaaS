@@ -20,6 +20,16 @@ class FactureAchatController extends Controller
         $query = FactureAchat::with(['fournisseur:id,societe', 'receptionNotes:br.id,br.numero'])
             ->when($request->fournisseur_id, fn($q, $v) => $q->where('fournisseur_id', $v))
             ->when($request->statut, fn($q, $v) => $q->where('statut', $v))
+            ->when($request->boolean('impayees'), function ($q) {
+                $q->where(function ($sub) {
+                    $sub->whereNull('statut')
+                        ->orWhere('statut', '!=', 'annule');
+                })
+                ->where(function ($sub) {
+                    $sub->where('reste_a_payer', '>', 0)
+                        ->orWhereRaw('(montant_ttc - COALESCE(montant_paye, 0)) > 0');
+                });
+            })
             ->when($request->search, fn($q, $v) => $q->where(function($sq) use ($v) {
                 $sq->where('numero', 'like', "%{$v}%")
                    ->orWhereHas('fournisseur', fn($cq) => $cq->where('societe', 'like', "%{$v}%"))

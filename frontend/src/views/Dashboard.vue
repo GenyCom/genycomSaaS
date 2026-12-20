@@ -100,7 +100,7 @@
 
     <!-- Niveau 2 : Impayés Clients & Impayés Fournisseurs (Ligne 2) -->
     <div class="kpi-secondary-row">
-      <router-link to="/factures" class="kpi-strip-card card-impayes-client" title="Voir les factures clients">
+      <router-link :to="{ path: '/factures', query: { impayees: '1' } }" class="kpi-strip-card card-impayes-client" title="Voir les factures clients impayées">
         <div class="strip-icon-wrapper warning">
           <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 3v12"/>
@@ -123,7 +123,7 @@
         </div>
       </router-link>
 
-      <router-link to="/factures-achats" class="kpi-strip-card card-impayes-fournisseur" title="Voir les factures d'achats">
+      <router-link :to="{ path: '/factures-achats', query: { impayees: '1' } }" class="kpi-strip-card card-impayes-fournisseur" title="Voir les factures d'achats impayées">
         <div class="strip-icon-wrapper info">
           <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 21V9"/>

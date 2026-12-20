@@ -45,8 +45,9 @@
         <input v-model="search" type="text" placeholder="Rechercher par N° facture, BL ou client..." />
       </div>
       <div class="filter-group">
-        <select v-model="filterEtat" class="filter-select">
+        <select v-model="filterEtat" class="filter-select" @change="onFilterEtatChange">
           <option value="">Tous les états</option>
+          <option value="impayees">Impayées (non soldées)</option>
           <option value="Brouillon">Brouillon</option>
           <option value="Ouverte">Ouverte</option>
           <option value="Partielle">Partielle</option>
@@ -147,15 +148,19 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import api from '../../services/api'
 import { toast } from '../../services/toastService'
 import ConfirmModal from '../../components/shared/ConfirmModal.vue'
 
+const route = useRoute()
+const router = useRouter()
+
 const factures = ref([])
 const loading = ref(true)
 const search = ref('')
-const filterEtat = ref('')
+const filterEtat = ref(route.query.impayees === '1' ? 'impayees' : '')
 
 const showConfirm = ref(false)
 const itemToDelete = ref(null)
@@ -171,7 +176,9 @@ const filteredFactures = computed(() => {
     
     // 2. Recherche par état
     let matchEtat = true
-    if (filterEtat.value) {
+    if (filterEtat.value === 'impayees') {
+      matchEtat = parseInt(f.est_reglee) !== 1 && f.reste > 0 && f.etat !== 'Payée' && f.etat !== 'Annulée'
+    } else if (filterEtat.value) {
       matchEtat = f.etat === filterEtat.value
     }
     
@@ -225,10 +232,13 @@ async function confirmDelete() {
   }
 }
 
-onMounted(async () => {
+async function fetchFactures() {
   loading.value = true
   try {
-    const { data } = await api.get('/factures')
+    const params = filterEtat.value === 'impayees'
+      ? { impayees: 1, per_page: 500 }
+      : { per_page: 500 }
+    const { data } = await api.get('/factures', { params })
     const rawFactures = data.data || data || []
     
     factures.value = rawFactures.map(f => {
@@ -260,7 +270,26 @@ onMounted(async () => {
   } finally {
     loading.value = false
   }
+}
+
+function onFilterEtatChange() {
+  const query = filterEtat.value === 'impayees' ? { ...route.query, impayees: '1' } : { ...route.query }
+  if (filterEtat.value !== 'impayees') {
+    delete query.impayees
+  }
+  router.replace({ query })
+  fetchFactures()
+}
+
+watch(() => route.query.impayees, (val) => {
+  const next = val === '1' ? 'impayees' : ''
+  if (filterEtat.value !== next) {
+    filterEtat.value = next
+    fetchFactures()
+  }
 })
+
+onMounted(fetchFactures)
 </script>
 
 <style scoped>

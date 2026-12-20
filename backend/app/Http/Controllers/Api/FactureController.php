@@ -30,6 +30,15 @@ class FactureController extends Controller
             ->when($request->client_id, fn($q, $v) => $q->where('client_id', $v))
             ->when($request->etat_id, fn($q, $v) => $q->where('etat_id', $v))
             ->when($request->est_reglee !== null, fn($q) => $q->where('est_reglee', $request->boolean('est_reglee')))
+            ->when($request->boolean('impayees'), function ($q) {
+                $q->where(function ($sub) {
+                    $sub->where('est_reglee', 0)
+                        ->orWhereNull('est_reglee');
+                })
+                ->whereRaw('(total_ttc - COALESCE(montant_regle, 0)) > 0')
+                ->whereNotNull('numero')
+                ->whereDoesntHave('etat', fn($eq) => $eq->whereIn('code', ['ANN', 'ANL']));
+            })
             ->when($request->date_debut, fn($q, $v) => $q->where('date_facture', '>=', $v))
             ->when($request->date_fin, fn($q, $v) => $q->where('date_facture', '<=', $v))
             ->when($request->search, fn($q, $v) => $q->where(function($sq) use ($v) {

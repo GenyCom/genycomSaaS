@@ -40,8 +40,9 @@
         <input v-model="search" type="text" placeholder="Rechercher par N° facture, BR, fournisseur..." @input="fetchData" />
       </div>
       <div class="filter-group">
-        <select v-model="filtre" class="filter-select" @change="fetchData">
+        <select v-model="filtre" class="filter-select" @change="onFiltreChange">
           <option value="">Tous les statuts</option>
+          <option value="impayees">Impayées (non soldées)</option>
           <option value="brouillon">Brouillon</option>
           <option value="valide">Validées</option>
           <option value="paye">Payées</option>
@@ -139,14 +140,18 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import api from '../../services/api'
 import { toast } from '../../services/toastService'
 import ConfirmModal from '../../components/shared/ConfirmModal.vue'
 
+const route = useRoute()
+const router = useRouter()
+
 const items = ref([])
 const search = ref('')
-const filtre = ref('')
+const filtre = ref(route.query.impayees === '1' ? 'impayees' : '')
 const page = ref(1)
 const totalPages = ref(1)
 const loading = ref(true)
@@ -168,9 +173,18 @@ function getStatutClass(f) {
 async function fetchData() {
   loading.value = true
   try {
-    const { data } = await api.get('/factures-achats', { 
-      params: { search: search.value, statut: filtre.value, page: page.value, per_page: 20 } 
-    })
+    const params = {
+      search: search.value,
+      page: page.value,
+      per_page: 20,
+    }
+    if (filtre.value === 'impayees') {
+      params.impayees = 1
+    } else if (filtre.value) {
+      params.statut = filtre.value
+    }
+
+    const { data } = await api.get('/factures-achats', { params })
     
     // On affiche les données brutes dans la console pour voir ce qui arrive
     console.log("✅ Réponse API Factures Achats : ", data);
@@ -211,6 +225,25 @@ async function confirmDelete() {
     itemToDelete.value = null
   }
 }
+
+function onFiltreChange() {
+  page.value = 1
+  const query = filtre.value === 'impayees' ? { ...route.query, impayees: '1' } : { ...route.query }
+  if (filtre.value !== 'impayees') {
+    delete query.impayees
+  }
+  router.replace({ query })
+  fetchData()
+}
+
+watch(() => route.query.impayees, (val) => {
+  const next = val === '1' ? 'impayees' : ''
+  if (filtre.value !== next) {
+    filtre.value = next
+    page.value = 1
+    fetchData()
+  }
+})
 
 onMounted(fetchData)
 </script>
