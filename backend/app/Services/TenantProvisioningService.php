@@ -302,6 +302,7 @@ class TenantProvisioningService
             $this->setTenantConnection($provisioning['tenant']);
 
             $entrepriseData = [
+                'tenant_id'       => $provisioning['tenant']->id,
                 'raison_sociale'  => $data['nom_entreprise'],
                 'forme_juridique' => $data['forme_juridique'] ?? null,
                 'adresse'         => $data['adresse'],
@@ -458,6 +459,89 @@ class TenantProvisioningService
         $this->log('info', "✅ Toutes les migrations SQL tenant ont été exécutées.", [
             'total'    => $totalFiles,
             'database' => $tenant->database_name,
+        ]);
+
+        $this->syncTenantIdSchemaAndData($tenant);
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // ALIGNEMENT AUTOMATIQUE DU tenant_id (STRUCTURE DEFAULT + DONNÉES SEED)
+    //
+    // Aligne la valeur DEFAULT de la colonne tenant_id et les lignes insérées
+    // par les scripts SQL (ex: 008_seed_data.sql) sur l'ID réel du tenant.
+    // ─────────────────────────────────────────────────────────────────────────
+    protected function syncTenantIdSchemaAndData(Tenant $tenant): void
+    {
+        $tenantId = (int) $tenant->id;
+        if ($tenantId <= 0) {
+            $this->log('warning', "⚠️  Alignement tenant_id ignoré : ID tenant invalide.", [
+                'tenant_id' => $tenant->id,
+                'database'  => $tenant->database_name,
+            ]);
+            return;
+        }
+
+        $conn = DB::connection('tenant');
+
+        $tables = $conn->select(
+            "SELECT c.TABLE_NAME
+             FROM information_schema.COLUMNS c
+             INNER JOIN information_schema.TABLES t
+                 ON t.TABLE_SCHEMA = c.TABLE_SCHEMA
+                AND t.TABLE_NAME = c.TABLE_NAME
+             WHERE c.TABLE_SCHEMA = ?
+               AND t.TABLE_TYPE = 'BASE TABLE'
+               AND c.COLUMN_NAME = 'tenant_id'
+             ORDER BY c.TABLE_NAME",
+            [$tenant->database_name]
+        );
+
+        $defaultsUpdated = 0;
+        $rowsUpdated     = 0;
+        $skippedUpdates  = [];
+
+        foreach ($tables as $row) {
+            $tableName = (string) $row->TABLE_NAME;
+            $safeTable = str_replace('`', '``', $tableName);
+
+            // 1. Alignement de la valeur DEFAULT (instantané, métadonnées uniquement)
+            $conn->statement("ALTER TABLE `{$safeTable}` ALTER COLUMN `tenant_id` SET DEFAULT {$tenantId}");
+            $defaultsUpdated++;
+
+            // 2. Alignement des données existantes (ex: lignes seedées avec tenant_id = 1)
+            try {
+                $affected = $conn->update(
+                    "UPDATE `{$safeTable}` SET `tenant_id` = ? WHERE `tenant_id` <> ?",
+                    [$tenantId, $tenantId]
+                );
+                $rowsUpdated += $affected;
+            } catch (\Illuminate\Database\QueryException $e) {
+                $sqlState = (string) $e->getCode();
+                $driverCode = (int) ($e->errorInfo[1] ?? 0);
+
+                // Sur une base existante réattachée, un doublon sur une clé unique (tenant_id, ...)
+                // ne doit pas faire échouer le provisioning.
+                if ($sqlState === '23000' || $driverCode === 1062) {
+                    $skippedUpdates[] = $tableName;
+                    $this->log('warning', "⚠️  Mise à jour tenant_id ignorée sur '{$tableName}' (conflit de clé unique).", [
+                        'database'  => $tenant->database_name,
+                        'tenant_id' => $tenantId,
+                        'table'     => $tableName,
+                        'error'     => $e->getMessage(),
+                    ]);
+                    continue;
+                }
+
+                throw $e;
+            }
+        }
+
+        $this->log('info', "✅ Alignement automatique du tenant_id terminé.", [
+            'database'         => $tenant->database_name,
+            'tenant_id'        => $tenantId,
+            'tables_traitees'  => $defaultsUpdated,
+            'lignes_mises_a_jour' => $rowsUpdated,
+            'tables_conflit'   => $skippedUpdates,
         ]);
     }
 }
